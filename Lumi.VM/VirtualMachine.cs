@@ -1,4 +1,5 @@
-﻿using Lumi.Bytecode;
+using System.Runtime.InteropServices;
+using Lumi.Bytecode;
 using Lumi.Bytecode.Constants;
 using Lumi.Bytecode.Instructions;
 using Lumi.VM.Heap;
@@ -33,6 +34,14 @@ public sealed class VirtualMachine
     private IReadOnlyDictionary<string, IReadOnlyList<string>> _structDefinitions = new Dictionary<string, IReadOnlyList<string>>();
     private IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> _structMethodAddresses = new Dictionary<string, IReadOnlyDictionary<string, int>>();
     private Value? _currentEnvironment;
+
+    // Values that stay alive for the whole run and are GC roots: the constant pool converted once per Execute
+    // (string constants interned once instead of on every push), one-character ASCII strings produced by
+    // string indexing, and the stateless prelude objects (File, Map, Math).
+    private Value[] _constantValues = [];
+    private readonly HeapHandle?[] _asciiCharStrings = new HeapHandle?[128];
+    private readonly Dictionary<string, Value> _preludeObjects = new(StringComparer.Ordinal);
+
     private int _ip;
     private int _basePointer;
     private int _executedInstructionCount;
@@ -50,6 +59,7 @@ public sealed class VirtualMachine
         _structDefinitions = bytecode.StructDefinitions;
         _structMethodAddresses = bytecode.StructMethodAddresses;
         _currentEnvironment = null;
+        _constantValues = BuildConstantValues(constants);
         _ip = _executedInstructionCount;
         var instructionCount = instructions.Count;
 
@@ -59,7 +69,7 @@ public sealed class VirtualMachine
             switch (instruction.Kind)
             {
                 case InstructionKind.PushConst:
-                    _stack[_stackTop++] = ConstantToValue(constants[instruction.IntOperand.GetValueOrDefault()]);
+                    _stack[_stackTop++] = _constantValues[instruction.IntOperand.GetValueOrDefault()];
                     break;
 
                 case InstructionKind.Add:
@@ -69,7 +79,7 @@ public sealed class VirtualMachine
 
                         if (TryGetStringValue(a, out _) || TryGetStringValue(b, out _))
                         {
-                            _heap.MaybeCollect(Roots([a, b]));
+                            EnsureHeapSpace([a, b]);
                             var handle = _heap.InternString(StringifyForConcatenation(a) + StringifyForConcatenation(b));
                             _stack[_stackTop++] = Value.FromHeapObject(handle);
                             break;
@@ -119,7 +129,7 @@ public sealed class VirtualMachine
 
                 case InstructionKind.LoadPreludeGlobal:
                     {
-                        AllocateHeapObject(new HeapNativeObject(instruction.GetSafeStringOperand(), []));
+                        _stack[_stackTop++] = GetPreludeObject(instruction.GetSafeStringOperand());
                         break;
                     }
 
@@ -146,7 +156,7 @@ public sealed class VirtualMachine
                             values[fields[i]] = i < args.Length ? args[i] : Value.Undefined();
                         }
 
-                        AllocateHeapObject(new HeapStructObject(structName, values), values.Values);
+                        AllocateHeapObject(new HeapStructObject(structName, values), args);
                         break;
                     }
 
@@ -445,8 +455,9 @@ public sealed class VirtualMachine
                             });
                         }
 
-                        var environment = AllocateHeapValue(new HeapEnvironmentObject(captureCells), captureCells);
-                        var closure = AllocateHeapValue(new HeapClosureObject(descriptor.EntryPoint, environment), [environment, .. captureCells]);
+                        var environment = AllocateHeapValue(new HeapEnvironmentObject(captureCells), CollectionsMarshal.AsSpan(captureCells));
+                        // The environment is on the heap now and references the cells, so rooting it is enough.
+                        var closure = AllocateHeapValue(new HeapClosureObject(descriptor.EntryPoint, environment), [environment]);
                         _stack[_stackTop++] = closure;
                         break;
                     }
@@ -511,8 +522,7 @@ public sealed class VirtualMachine
                     if (index < 0 || index >= stringObject.Value.Length)
                         throw VirtualMachineError.IndexOutOfRange(index, stringObject.Value.Length);
 
-                    _heap.MaybeCollect(Roots([target]));
-                    return Value.FromHeapObject(_heap.InternString(stringObject.Value[index].ToString()));
+                    return CharToString(stringObject.Value[index], target);
                 }
 
             case HeapMapObject mapObject:
@@ -649,7 +659,8 @@ public sealed class VirtualMachine
         if (TryGetCell(_variables[slot], out _))
             return _variables[slot];
 
-        var cellValue = AllocateHeapValue(new HeapCellObject(_variables[slot]), [_variables[slot]]);
+        var current = _variables[slot];
+        var cellValue = AllocateHeapValue(new HeapCellObject(current), [current]);
         _variables[slot] = cellValue;
 
         return cellValue;
@@ -753,54 +764,117 @@ public sealed class VirtualMachine
         {
             yield return environment;
         }
-    }
 
-    /// <summary>
-    /// Enumerates all root values, including the current stack, variables, and optionally any additional roots provided.
-    /// </summary>
-    /// <param name="additionalRoots">Optional additional root values to include.</param>
-    /// <returns>An enumerable of root values.</returns>
-    private IEnumerable<Value> Roots(IEnumerable<Value>? additionalRoots = null)
-    {
-        foreach (var root in EnumerateRoots()) yield return root;
-        if (additionalRoots is not null)
+        // Environments of the callers further down the call stack are still in use once the callee returns.
+        foreach (var frame in _callStack)
         {
-            foreach (var root in additionalRoots) yield return root;
+            if (frame.PreviousEnvironment is { } previousEnvironment)
+                yield return previousEnvironment;
+        }
+
+        foreach (var constant in _constantValues)
+        {
+            yield return constant;
+        }
+
+        foreach (var handle in _asciiCharStrings)
+        {
+            if (handle is { } charHandle)
+                yield return Value.FromHeapObject(charHandle);
+        }
+
+        foreach (var preludeObject in _preludeObjects.Values)
+        {
+            yield return preludeObject;
         }
     }
 
     /// <summary>
-    /// Allocates a heap object and pushes it onto the stack, optionally including additional roots for garbage collection.
+    /// Makes sure the heap has a free slot, collecting garbage first if it does not.
+    /// The root set is only built when a collection actually runs, so the common case allocates nothing.
+    /// </summary>
+    /// <param name="additionalRoots">Values that are live but not yet reachable from the stack or variables,
+    /// such as the operands of the instruction being executed.</param>
+    private void EnsureHeapSpace(ReadOnlySpan<Value> additionalRoots = default)
+    {
+        if (!_heap.NeedsCollection())
+            return;
+
+        var roots = new List<Value>(EnumerateRoots());
+        foreach (var root in additionalRoots)
+        {
+            roots.Add(root);
+        }
+
+        _heap.MaybeCollect(roots);
+    }
+
+    /// <summary>
+    /// Allocates a heap object and pushes it onto the stack.
     /// </summary>
     /// <param name="heapObject">The heap object to allocate.</param>
-    /// <param name="additionalRoots">Optional additional root values to include during garbage collection.</param>
-    private void AllocateHeapObject(HeapObject heapObject, IEnumerable<Value>? additionalRoots = null)
+    /// <param name="additionalRoots">Values the new object references, kept alive if a collection runs first.</param>
+    private void AllocateHeapObject(HeapObject heapObject, ReadOnlySpan<Value> additionalRoots = default)
     {
         _stack[_stackTop++] = AllocateHeapValue(heapObject, additionalRoots);
     }
 
-    private Value AllocateHeapValue(HeapObject heapObject, IEnumerable<Value>? additionalRoots = null)
+    private Value AllocateHeapValue(HeapObject heapObject, ReadOnlySpan<Value> additionalRoots = default)
     {
-        _heap.MaybeCollect(Roots(additionalRoots));
+        EnsureHeapSpace(additionalRoots);
 
         return Value.FromHeapObject(_heap.Allocate(heapObject));
     }
 
     /// <summary>
-    /// Converts a constant to a Value, handling string constants by interning them in the heap.
+    /// Converts the constant pool to values once per <see cref="Execute"/>, interning string constants a single time.
+    /// The result is a GC root, so the interned constants stay valid for the whole run.
     /// </summary>
-    /// <param name="constant">The constant to convert.</param>
-    /// <returns>The corresponding Value.</returns>
-    private Value ConstantToValue(Constant constant)
+    private Value[] BuildConstantValues(List<Constant> constants)
     {
-        if (constant.Kind != ConstantKind.String)
+        var values = new Value[constants.Count];
+        for (var i = 0; i < constants.Count; i++)
         {
-            return Value.ConstantToValue(constant);
+            var constant = constants[i];
+            values[i] = constant.Kind == ConstantKind.String
+                ? Value.FromHeapObject(_heap.InternString(constant.String!))
+                : Value.ConstantToValue(constant);
         }
 
-        _heap.MaybeCollect(EnumerateRoots());
+        return values;
+    }
 
-        return Value.FromHeapObject(_heap.InternString(constant.String!));
+    /// <summary>
+    /// Returns the one-character string for <paramref name="c"/>. ASCII characters are cached, so indexing into
+    /// strings (e.g. puzzle grids) does not allocate a new string or hit the intern table each time.
+    /// </summary>
+    private Value CharToString(char c, Value source)
+    {
+        if (c < _asciiCharStrings.Length && _asciiCharStrings[c] is { } cached)
+            return Value.FromHeapObject(cached);
+
+        EnsureHeapSpace([source]);
+        var handle = _heap.InternString(c.ToString());
+
+        if (c < _asciiCharStrings.Length)
+            _asciiCharStrings[c] = handle;
+
+        return Value.FromHeapObject(handle);
+    }
+
+    /// <summary>
+    /// Returns the shared object for a prelude global such as <c>File</c>, <c>Map</c> or <c>Math</c>.
+    /// Prelude objects carry no state, so one per name is created and reused for the lifetime of the VM.
+    /// </summary>
+    private Value GetPreludeObject(string name)
+    {
+        if (_preludeObjects.TryGetValue(name, out var preludeObject))
+            return preludeObject;
+
+        preludeObject = AllocateHeapValue(new HeapNativeObject(name, []));
+        _preludeObjects[name] = preludeObject;
+
+        return preludeObject;
     }
 
     /// <summary>

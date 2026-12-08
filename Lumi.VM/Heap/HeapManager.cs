@@ -9,6 +9,13 @@ internal sealed class HeapManager
     private readonly Stack<int> _freeSlots = [];
     private readonly Dictionary<string, HeapHandle> _internedStrings = new(StringComparer.Ordinal);
     private readonly int _maxCapacity;
+    private readonly Stack<HeapObject> _markStack = new();
+    private readonly Action<Value> _markValue;
+
+    /// <summary>
+    /// After a collection at least 1/N of the slots should be free; otherwise the heap grows.
+    /// </summary>
+    private const int MinFreeFractionAfterCollection = 4;
 
     /// <summary>
     /// Creates a heap with <paramref name="capacity"/> slots.
@@ -23,6 +30,7 @@ internal sealed class HeapManager
         _slots = new HeapObject[capacity];
         _freeSlots = new Stack<int>(capacity);
         _maxCapacity = Math.Max(capacity, maxCapacity ?? capacity);
+        _markValue = MarkValue;
 
         for (int i = capacity - 1; i >= 0; i--)
         {
@@ -176,7 +184,19 @@ internal sealed class HeapManager
             if (!TryGrow())
                 throw HeapError.OutOfMemory();
         }
+
+        // If the collection freed only a few slots, the next one would follow after a few allocations
+        // and cost a full mark and sweep each time. Grow instead, so collections stay proportional to allocation.
+        while (_freeSlots.Count < _slots.Length / MinFreeFractionAfterCollection && TryGrow())
+        {
+        }
     }
+
+    /// <summary>
+    /// True when the next allocation of <paramref name="requestSlots"/> slots needs a collection first.
+    /// Lets callers skip building the root set when no collection will happen.
+    /// </summary>
+    public bool NeedsCollection(int requestSlots = 1) => _freeSlots.Count < requestSlots;
 
     /// <summary>
     /// Performs a garbage collection cycle using the specified root values as entry points.
@@ -223,23 +243,26 @@ internal sealed class HeapManager
         {
             MarkValue(root);
         }
+
+        // Trace with an explicit work list instead of recursion, so deeply nested data cannot overflow the
+        // .NET stack, and reuse one cached delegate instead of allocating one per visited object.
+        while (_markStack.TryPop(out var obj))
+        {
+            obj.VisitReferences(_markValue);
+        }
     }
 
     void MarkValue(Value value)
     {
-        if (value.IsHeapAllocated())
-        {
-            MarkObject(value.GetRequiredHeapHandle());
-        }
-    }
+        if (!value.IsHeapAllocated())
+            return;
 
-    void MarkObject(HeapHandle handle)
-    {
-        var obj = Get(handle);
-        if (obj.IsMarked) return;
+        var obj = Get(value.GetRequiredHeapHandle());
+        if (obj.IsMarked)
+            return;
 
         obj.IsMarked = true;
-        obj.VisitReferences(MarkValue);
+        _markStack.Push(obj);
     }
 
     void Sweep()

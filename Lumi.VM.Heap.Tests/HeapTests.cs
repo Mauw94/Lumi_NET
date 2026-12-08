@@ -276,6 +276,60 @@ public sealed class HeapTests
     }
 
     [TestMethod]
+    public void MaybeCollect_FewSlotsFreed_GrowsSoCollectionsDoNotRepeatEveryAllocation()
+    {
+        var heap = new VmHeap(capacity: 8, maxCapacity: 64);
+        var roots = new List<Value>();
+        for (var i = 0; i < 7; i++)
+            roots.Add(Value.FromHeapObject(heap.Allocate(new HeapArrayObject([Value.FromNumber(i)]))));
+        heap.Allocate(new HeapArrayObject([])); // garbage: the only slot a collection can free
+
+        heap.MaybeCollect(roots, requestSlots: 1);
+
+        Assert.AreEqual(16, heap.Capacity);
+        Assert.IsGreaterThanOrEqualTo(16 / 4, heap.FreeCount);
+    }
+
+    [TestMethod]
+    public void MaybeCollect_EnoughSlotsFreed_DoesNotGrow()
+    {
+        var heap = new VmHeap(capacity: 8, maxCapacity: 64);
+        var root = Value.FromHeapObject(heap.Allocate(new HeapArrayObject([])));
+        for (var i = 0; i < 7; i++)
+            heap.Allocate(new HeapArrayObject([]));
+
+        heap.MaybeCollect([root], requestSlots: 1);
+
+        Assert.AreEqual(8, heap.Capacity);
+        Assert.AreEqual(7, heap.FreeCount);
+    }
+
+    [TestMethod]
+    public void CollectGarbage_DeeplyNestedArrays_MarksWithoutStackOverflow()
+    {
+        const int depth = 200_000;
+        var heap = new VmHeap(capacity: depth + 1, maxCapacity: depth + 1);
+
+        var inner = Value.FromHeapObject(heap.InternString("leaf"));
+        for (var i = 0; i < depth; i++)
+            inner = Value.FromHeapObject(heap.Allocate(new HeapArrayObject([inner])));
+
+        heap.CollectGarbage([inner]);
+
+        Assert.AreEqual(0, heap.FreeCount);
+    }
+
+    [TestMethod]
+    public void NeedsCollection_ReflectsFreeSlots()
+    {
+        var heap = new VmHeap(capacity: 1);
+        Assert.IsFalse(heap.NeedsCollection());
+
+        heap.Allocate(new HeapArrayObject([]));
+        Assert.IsTrue(heap.NeedsCollection());
+    }
+
+    [TestMethod]
     public void Allocate_WhenFull_GrowsUpToMaxCapacity()
     {
         var heap = new VmHeap(capacity: 2, maxCapacity: 8);

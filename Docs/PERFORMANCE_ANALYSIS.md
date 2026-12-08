@@ -21,6 +21,12 @@ VM, heap and compiler code, and on measurements with the new `Lumi.Benchmarks` t
 The first three steps in the [recommended order](#recommended-order) are small, low-risk changes. They should
 fix the pathological cases and most of the allocation.
 
+## Status
+
+Steps 1–3 of the [recommended order](#recommended-order), covering findings 1–5, are implemented. Results
+are in [After steps 1–3](#after-steps-13). The tables under "How it was measured" are the baseline before
+those changes.
+
 ## How it was measured
 
 ```text
@@ -283,3 +289,48 @@ work changes it:
 6. **`&&`/`||` code generation and the remaining items (findings 12–16)** as needed.
 
 After each step, rerun `Lumi.Benchmarks` and `dotnet test Lumi.slnx`, and update the table above.
+
+## After steps 1–3
+
+What changed:
+
+- **Finding 1, `HeapManager`.** After a collection, the heap now grows until at least a quarter of its slots
+  are free. Marking uses an explicit work list and one cached delegate. `NeedsCollection()` lets the VM ask
+  whether a collection is due without building roots.
+- **Finding 2, `VirtualMachine`.** `EnsureHeapSpace(ReadOnlySpan<Value>)` replaces `Roots(...)`. The root list
+  is built only when a collection actually runs. Extra roots are passed as stack-allocated spans.
+- **Finding 3.** The constant pool is converted to a `Value[]` once per `Execute`, and `PushConst` is now an
+  array read.
+- **Finding 4.** String indexing returns cached one-character strings for ASCII.
+- **Finding 5.** `File`, `Map` and `Math` are each one shared object per VM.
+- **New GC roots.** The constant values, the cached strings, the prelude objects and the closure environments
+  saved in call frames are now roots. The last of these closes the correctness risk listed above.
+- **New tests.** `GarbageCollectionTests` (engine) and four heap tests cover collections while cached values
+  are in use, heap growth, and marking a 200,000-deep chain of nested lists.
+
+Allocations are deterministic, so they are the most reliable comparison:
+
+| Workload | VM alloc before | VM alloc after |
+| --- | ---: | ---: |
+| string index 200k | 44.3 MB | 0.0 MB |
+| Math prelude 300k | 75.6 MB | 16.0 MB |
+| unique strings 50k | 39.0 MB | 18.7 MB |
+| struct alloc 100k | 50.4 MB | 39.8 MB |
+| GC: 1015 live, 100k allocs | 936.5 MB | 37.3 MB |
+| GC: 2040 live, 100k allocs | 2127.9 MB | 37.8 MB |
+| AoC day03 (120×120 grid) | 150.7 MB | 0.1 MB |
+
+The timings below are medians of three alternating runs of the `master` build and this branch on the same
+machine. The machine was noisy, so treat differences under about 20 % as noise.
+
+| Workload | VM ms before | VM ms after |
+| --- | ---: | ---: |
+| GC: 1015 live, 100k allocs | 258 | 39 |
+| GC: 2040 live, 100k allocs | 584 | 29 |
+| string index 200k | 72 | 52 |
+| Math prelude 300k | 95 | 78 |
+| AoC day03 (120×120 grid) | 182 | 163 |
+
+The near-full-heap case is fixed: it is 7–20× faster and no longer allocates gigabytes. Day 3 no longer
+allocates, but its time barely moved. What remains is per-instruction overhead: function calls by name, `&&`
+chains, 32-byte values and the cell check on every variable read. Findings 6–12 target exactly that.
