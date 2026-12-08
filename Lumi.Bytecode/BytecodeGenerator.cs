@@ -42,6 +42,7 @@ public sealed class BytecodeGenerator
     private readonly ConstantPool _constantPool = new();                    // Start with an empty constant pool; constants will be added as they are encountered during bytecode generation
     private readonly LocalManager _locals = new();                          // Start with an empty local manager; locals will be registered as they are declared in the program
     private readonly Stack<int> _functionIdStack = [];                      // Stack to track the current function context during nested function generation
+    private readonly Stack<LoopContext> _loops = [];                         // Innermost loop last; break/continue jump to its labels
     private int _nextLabelId = 0;                                           // Next label id to assign for jump targets; incremented each time a new label is created
     private int _nextFunctionId = 1;                                        // Next function id to assign for new functions; starts at 1 since 0 is reserved for the global scope
 
@@ -157,6 +158,14 @@ public sealed class BytecodeGenerator
                 Emit(Instruction.PushConst(AddConstant(Constant.FromBoolean(boolean.Value))));
                 break;
 
+            case NullNode:
+                Emit(Instruction.PushConst(AddConstant(Constant.Null())));
+                break;
+
+            case UndefinedNode:
+                Emit(Instruction.PushConst(AddConstant(Constant.Undefined())));
+                break;
+
             case StringNode str:
                 Emit(Instruction.PushConst(AddConstant(Constant.FromString(str.Value))));
                 break;
@@ -189,25 +198,24 @@ public sealed class BytecodeGenerator
                 VisitBinaryExpression(binaryExpression);
                 break;
             case AssignmentExpression assignmentExpression:
-                // Target is a variable (e.g. x = value)
-                if (assignmentExpression.Left is IdentifierNode targetIdentifier)
-                {
-                    Visit(assignmentExpression.Right);
-                    var targetResolution = _locals.LookupLocalWithScope(targetIdentifier.Name) ?? throw BytecodeError.UndefinedVariable(targetIdentifier.Name);
-                    EmitResolvedStore(targetResolution);
-                    break;
-                }
+                VisitAssignmentExpression(assignmentExpression);
+                break;
 
-                // Target is a struct field (e.g. myStruct.field = value)
-                if (assignmentExpression.Left is MemberExpression memberAssignment)
-                {
-                    Visit(memberAssignment.Object);
-                    Visit(assignmentExpression.Right);
-                    Emit(Instruction.StoreField(memberAssignment.Property.Name));
-                    break;
-                }
+            case LogicalExpression logicalExpression:
+                VisitLogicalExpression(logicalExpression);
+                break;
 
-                throw BytecodeError.InvalidAssignmentTarget();
+            case BreakStatement:
+                if (!_loops.TryPeek(out var breakLoop))
+                    throw BytecodeError.LoopControlOutsideLoop("break");
+                EmitJump(breakLoop.BreakLabel);
+                break;
+
+            case ContinueStatement:
+                if (!_loops.TryPeek(out var continueLoop))
+                    throw BytecodeError.LoopControlOutsideLoop("continue");
+                EmitJump(continueLoop.ContinueLabel);
+                break;
 
             case WhileStatement whileStatement:
                 VisitWhileStatement(whileStatement);
@@ -240,6 +248,110 @@ public sealed class BytecodeGenerator
             _structMethodAddresses[structName] = new Dictionary<string, int>(StringComparer.Ordinal);
             _structMethodDescriptorIds[structName] = new Dictionary<string, int>(StringComparer.Ordinal);
         }
+    }
+
+    /// <summary>Jump targets for <c>break</c> and <c>continue</c> inside the loop being generated.</summary>
+    private readonly record struct LoopContext(Label BreakLabel, Label ContinueLabel);
+
+    /// <summary>
+    /// Emits an assignment. Plain assignment (<c>=</c> / <c>-></c>) stores the right-hand side;
+    /// compound assignment (<c>+=</c>, <c>-=</c>, <c>*=</c>) loads the current value, applies the operator, then stores.
+    /// Targets can be variables, struct fields (<c>a.b</c>) or indexes (<c>a[i]</c>).
+    /// </summary>
+    private void VisitAssignmentExpression(AssignmentExpression assignmentExpression)
+    {
+        var compoundOperator = assignmentExpression.Operator switch
+        {
+            "+=" => InstructionKind.Add,
+            "-=" => InstructionKind.Sub,
+            "*=" => InstructionKind.Mul,
+            _ => (InstructionKind?)null,
+        };
+
+        void EmitValue(Action loadCurrent)
+        {
+            if (compoundOperator is { } op)
+            {
+                loadCurrent();
+                Visit(assignmentExpression.Right);
+                Emit(new Instruction(op));
+            }
+            else
+            {
+                Visit(assignmentExpression.Right);
+            }
+        }
+
+        switch (assignmentExpression.Left)
+        {
+            // Target is a variable (e.g. x = value)
+            case IdentifierNode targetIdentifier:
+                {
+                    var targetResolution = _locals.LookupLocalWithScope(targetIdentifier.Name) ?? throw BytecodeError.UndefinedVariable(targetIdentifier.Name);
+                    EmitValue(() => EmitResolvedLoad(targetResolution));
+                    EmitResolvedStore(targetResolution);
+                    return;
+                }
+
+            // Target is a struct field (e.g. myStruct.field = value)
+            case MemberExpression memberAssignment:
+                Visit(memberAssignment.Object);
+                EmitValue(() => VisitMemberExpression(memberAssignment));
+                Emit(Instruction.StoreField(memberAssignment.Property.Name));
+                return;
+
+            // Target is an index (e.g. items[i] = value, counts[key] = value)
+            case IndexExpression indexAssignment:
+                Visit(indexAssignment.Object);
+                Visit(indexAssignment.Index);
+                EmitValue(() =>
+                {
+                    Visit(indexAssignment.Object);
+                    Visit(indexAssignment.Index);
+                    Emit(Instruction.IndexArray());
+                });
+                Emit(Instruction.StoreIndex());
+                return;
+
+            default:
+                throw BytecodeError.InvalidAssignmentTarget();
+        }
+    }
+
+    /// <summary>
+    /// Emits short-circuiting <c>&amp;&amp;</c> and <c>||</c>. The right side only runs when it can change the result.
+    /// </summary>
+    private void VisitLogicalExpression(LogicalExpression logicalExpression)
+    {
+        var shortCircuitLabel = NewLabel();
+        var endLabel = NewLabel();
+
+        Visit(logicalExpression.Left);
+        EmitJumpIfFalse(shortCircuitLabel);
+
+        switch (logicalExpression.Operator)
+        {
+            case "&&":
+                // left was true: the result is the right side.
+                Visit(logicalExpression.Right);
+                EmitJump(endLabel);
+                PatchLabel(shortCircuitLabel);
+                Emit(Instruction.PushConst(AddConstant(Constant.FromBoolean(false))));
+                break;
+
+            case "||":
+                // left was true: the result is true.
+                Emit(Instruction.PushConst(AddConstant(Constant.FromBoolean(true))));
+                EmitJump(endLabel);
+                PatchLabel(shortCircuitLabel);
+                Visit(logicalExpression.Right);
+                break;
+
+            default:
+                throw BytecodeError.UnsupportedOperator(logicalExpression.Operator);
+        }
+
+        PatchLabel(endLabel);
     }
 
     /// <summary>Allocates a fresh jump label whose target will be resolved later via <see cref="PatchLabel"/>.</summary>
@@ -323,6 +435,7 @@ public sealed class BytecodeGenerator
         // Record the loop-header position for the backward jump.
         var loopStart = _instructions.Count;
         var endLabel = NewLabel();
+        var continueLabel = NewLabel();
 
         // Condition: iterator <= end
         Emit(Instruction.LoadVar(varIdx));
@@ -332,7 +445,12 @@ public sealed class BytecodeGenerator
         EmitJumpIfFalse(endLabel);
 
         // Body
+        _loops.Push(new LoopContext(endLabel, continueLabel));
         Visit(forStatement.Body);
+        _loops.Pop();
+
+        // `continue` lands on the increment.
+        PatchLabel(continueLabel);
 
         // Increment: iterator = iterator + step
         Emit(Instruction.LoadVar(varIdx));
@@ -390,7 +508,13 @@ public sealed class BytecodeGenerator
         Visit(whileStatement.Condition);
         EmitJumpIfFalse(endLabel);
 
+        var continueLabel = NewLabel();
+        _loops.Push(new LoopContext(endLabel, continueLabel));
         Visit(whileStatement.Body);
+        _loops.Pop();
+
+        // `continue` re-checks the condition.
+        PatchLabel(continueLabel);
         Emit(Instruction.Jump(loopStart));
 
         PatchLabel(endLabel);
@@ -571,8 +695,12 @@ public sealed class BytecodeGenerator
                     Emit(Instruction.StoreVar(parameterLabels[i]));
                 }
 
-                // Generate bytecode for the function body.
+                // Generate bytecode for the function body. Enclosing loops don't apply inside it.
+                var enclosingLoops = _loops.ToArray();
+                _loops.Clear();
                 Visit(functionDeclaration.Body);
+                foreach (var loop in enclosingLoops.Reverse())
+                    _loops.Push(loop);
 
                 // Implicit return: push undefined and return.
                 Emit(Instruction.PushConst(AddConstant(Constant.Undefined())));
@@ -611,8 +739,15 @@ public sealed class BytecodeGenerator
             return;
         }
 
+        // A top-level variable used inside a function: address it absolutely, not relative to the call frame.
+        if (resolution.OwningFunctionId is null)
+        {
+            Emit(Instruction.LoadGlobal(resolution.Local.Label));
+            return;
+        }
+
         var currentFunctionId = _functionIdStack.Peek();
-        if (resolution.OwningFunctionId is null || resolution.OwningFunctionId == currentFunctionId)
+        if (resolution.OwningFunctionId == currentFunctionId)
         {
             Emit(Instruction.LoadVar(resolution.Local.Label));
             return;
@@ -630,8 +765,15 @@ public sealed class BytecodeGenerator
             return;
         }
 
+        // A top-level variable used inside a function: address it absolutely, not relative to the call frame.
+        if (resolution.OwningFunctionId is null)
+        {
+            Emit(Instruction.StoreGlobal(resolution.Local.Label));
+            return;
+        }
+
         var currentFunctionId = _functionIdStack.Peek();
-        if (resolution.OwningFunctionId is null || resolution.OwningFunctionId == currentFunctionId)
+        if (resolution.OwningFunctionId == currentFunctionId)
         {
             Emit(Instruction.StoreVar(resolution.Local.Label));
             return;

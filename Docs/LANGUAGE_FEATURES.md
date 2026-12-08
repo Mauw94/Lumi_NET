@@ -8,15 +8,18 @@ This document tracks what Lumi can do today, where the rough edges still are, an
 | --- | --- | --- |
 | Literals | Numbers, strings, booleans, `null`, `undefined` | Core literal forms are tokenized and parsed directly. |
 | Variables | `let`, `var`, `const` | Optional type annotations use `:` and initialization uses `->`. |
-| Expressions | Arithmetic, comparison, logical operators, unary `-` and `!`, assignment | Current operator support covers the core expression language used by the examples and tests. |
+| Expressions | Arithmetic (`+ - * / %`), comparison (`== != < > <= >=`), short-circuit `&&` / `\|\|`, unary `-` and `!`, parentheses | `==` compares numbers, booleans and strings by value, and lists, maps and structs by reference. |
+| Assignment | `=` / `->`, compound `+=`, `-=`, `*=` | Targets can be variables, struct fields (`p.age`) or indexes (`xs[i]`, `grid[r][c]`, `counts[key]`). |
 | Output | `print` | Simple built-in output statement. |
 | Blocks and scope | `{ ... }` blocks with lexical scoping | Inner declarations can shadow outer names. |
 | Conditionals | `if` / `else` | Works for both simple and nested branches. |
-| Loops | `for i in start to end step n` | `step` is optional. |
-| Functions | `fn`, parameters, calls, `return` | Functions are compiled to bytecode entry points and invoked by name. |
+| Loops | `for i in start to end step n`, `while (cond)`, `break`, `continue` | `step` is optional and `end` is inclusive. `break` / `continue` apply to the innermost loop. |
+| Functions | `fn`, parameters, calls, `return`, closures | Functions can read and write top-level variables. Nested functions capture outer locals (see `CLOSURES.md`). |
 | Structs | `struct`, fields, methods, `this`, constructors, field access and mutation | Constructors support positional and named arguments. |
-| Collections | Array/list literals, indexing, `add`, `remove`, `length`, `contains` | Current collection behavior is centered on list-style operations. |
-| Standard library | Implicit prelude globals such as `File.readText(...)` and `File.writeText(...)` | The first stdlib surface is native/runtime-backed and available without `import`. |
+| Lists | Literals, indexing, index assignment, `add`, `remove`, `removeAt`, `length`, `contains`, `indexOf`, `sort`, `reverse`, `join`, `sum`, `min`, `max` | `sort` and `reverse` work in place and return the list. |
+| Strings | Indexing (`s[i]` gives a one-character string), `length`, `toInt`, `trim`, `split`, `chars`, `indexOf`, `contains`, `substring(start, end)`, `startsWith`, `endsWith`, `replace` | `split("")` splits on runs of whitespace. `toInt` parses any number. |
+| Maps | `Map.create()`, `m[key]`, `m[key] = v`, `get`, `getOr`, `set`, `has`, `remove`, `keys`, `values`, `length` | Keys can be numbers, strings or booleans. A missing key reads as `undefined`. Keys keep insertion order. |
+| Standard library | Implicit prelude globals `File` (`readText`, `readLines`, `writeText`, ...), `Map` (`create`) and `Math` (`abs`, `min`, `max`, `floor`, `ceil`, `sqrt`, `pow`) | Available without `import`. |
 | Types in syntax | Primitive annotations and parameterized forms such as `list<Car>` | The syntax exists today even though the type system is still evolving. |
 
 ## Syntax snapshot
@@ -71,6 +74,25 @@ print items.length();
 print person.age;
 ```
 
+### Strings, maps and loop control
+
+```lumi
+let counts -> Map.create();
+for i in 0 to lines.length() - 1 {
+    let line -> lines[i].trim();
+    if (line == "") { continue; }
+
+    let id -> line.toInt();
+    counts[id] = counts.getOr(id, 0) + 1;
+}
+
+let parts -> "3   4".split("");
+print parts[0].toInt() + parts[1].toInt();
+print Math.abs(-3);
+```
+
+See `Examples/aoc2026/` for complete Advent of Code solutions.
+
 ### Standard-library file I/O
 
 ```lumi
@@ -83,7 +105,9 @@ print contents;
 
 The implementation is already end-to-end, but some language areas are still in-progress:
 
-- keywords such as `while`, `switch`, `try`, `catch`, `async`, `await`, `import`, and `export` are reserved but not yet part of the executable feature set;
+- keywords such as `switch`, `try`, `catch`, `async`, `await`, `import`, and `export` are reserved but not yet part of the executable feature set;
+- there is no `for x in list` loop yet; iterate with `for i in 0 to xs.length() - 1`;
+- reserved words (such as `list`, `str`, `get`, `set`) can't be used as variable or parameter names, but they can be used as method names after `.`;
 - collections are useful today, and the first prelude-based standard-library APIs now exist, but the broader stdlib surface is still small;
 - the type system validates common cases, but deeper generic behavior, richer inference, and more advanced user-defined type features are still ahead;
 - the current runtime is intentionally simple, so there is not yet a separate optimizer, debugger, package system, or module loader.
@@ -94,7 +118,7 @@ The implementation is already end-to-end, but some language areas are still in-p
 
 | Theme | Likely work |
 | --- | --- |
-| Control flow | Add `while`, `break`, and `continue` so loops are less dependent on the current range-style `for`. |
+| Control flow | Add `for x in collection` iteration and `else if` ergonomics. |
 | Diagnostics | Improve parser recovery, semantic messages, and source-span reporting so language errors are easier to debug. |
 | Collections | Round out list behavior with more predictable mutation, lookup, and printing semantics. |
 | Struct ergonomics | Keep improving field initialization, methods, and constructor validation. |

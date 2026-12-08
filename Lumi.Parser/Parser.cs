@@ -127,6 +127,12 @@ public sealed class Parser
                     case "while":
                         result = ParseWhileStatement;
                         break;
+                    case "break":
+                        result = ParseLoopControlStatement(isBreak: true);
+                        break;
+                    case "continue":
+                        result = ParseLoopControlStatement(isBreak: false);
+                        break;
                     default:
                         result = ParseExpressionStatement;
                         break;
@@ -434,6 +440,20 @@ public sealed class Parser
         }
     }
 
+    private Node ParseLoopControlStatement(bool isBreak)
+    {
+        Advance(); // consume 'break' / 'continue'
+
+        if (Check(TokenKind.Semicolon))
+            Advance();
+
+        var span = CreateSpanFromTokens();
+
+        return isBreak
+            ? new BreakStatement { Span = span }
+            : new ContinueStatement { Span = span };
+    }
+
     private Node ParseWhileStatement
     {
         get
@@ -733,7 +753,8 @@ public sealed class Parser
             {
                 Advance();
 
-                if (current is null || current.Value.Kind != TokenKind.Identifier)
+                // Keywords are allowed as member names (e.g. map.get(...), map.set(...)).
+                if (current is null || current.Value.Kind is not (TokenKind.Identifier or TokenKind.Keyword))
                     throw ParserError.UnexpectedToken(CurrentToken(), "Expected identifier after '.'");
 
                 var property = new IdentifierNode { Name = current.Value.Value ?? string.Empty };
@@ -776,7 +797,7 @@ public sealed class Parser
     }
 
     private bool IsUnaryOperator() =>
-        current?.Kind is TokenKind.Plus or TokenKind.Minus or TokenKind.Increment or TokenKind.Decrement;
+        current?.Kind is TokenKind.Plus or TokenKind.Minus or TokenKind.Increment or TokenKind.Decrement or TokenKind.Exclamation;
 
     private bool IsMultiplicativeOperator() =>
         current?.Kind is TokenKind.Star or TokenKind.Slash or TokenKind.Percent;
@@ -788,7 +809,7 @@ public sealed class Parser
         current?.Kind is TokenKind.LessThan or TokenKind.GreaterThan or TokenKind.LessThanEqual or TokenKind.GreaterThanEqual;
 
     private bool IsAssignmentOperator() =>
-        current?.Kind is TokenKind.Arrow or TokenKind.Assign or TokenKind.PlusAssign or TokenKind.MinusAssign;
+        current?.Kind is TokenKind.Arrow or TokenKind.Assign or TokenKind.PlusAssign or TokenKind.MinusAssign or TokenKind.StarAssign;
 
     private bool IsEqualityOperator() =>
         current?.Kind is TokenKind.EqualEqual or TokenKind.NotEqual or TokenKind.Equal;
@@ -827,6 +848,15 @@ public sealed class Parser
         {
             case TokenKind.LeftBracket:
                 return ParseArrayLiteral();
+
+            case TokenKind.LeftParen:
+                {
+                    // Parenthesized expression, e.g. (a + b) * c
+                    Advance();
+                    var inner = ParseExpression();
+                    Expect(TokenKind.RightParen);
+                    return inner;
+                }
 
             case TokenKind.Number:
                 var value = tok.Number ?? 0.0;
@@ -997,6 +1027,13 @@ public sealed class Parser
             TokenKind.Percent => "%",
             TokenKind.Equal => "=",
             TokenKind.EqualEqual => "==",
+            TokenKind.NotEqual => "!=",
+            TokenKind.Assign => "=",
+            TokenKind.Arrow => "->",
+            TokenKind.StarAssign => "*=",
+            TokenKind.Exclamation => "!",
+            TokenKind.LogicalAnd => "&&",
+            TokenKind.LogicalOr => "||",
             TokenKind.LessThan => "<",
             TokenKind.GreaterThan => ">",
             TokenKind.LessThanEqual => "<=",

@@ -1,0 +1,27 @@
+// Advent of Code 2026, day 2, part 1.
+// Input: a program of colour letters (r, o, y, g, b, v).
+// The robot starts on red and drives along a repeating "roygbv" track; each letter
+// moves it forward to the next waypoint of that colour.
+// Answer: the total distance travelled.
+//
+// Put your puzzle input in Examples/aoc2026/input/day02.txt (inputs are git-ignored).
+
+let track -> "roygbv";
+let program -> File.readText("Examples/aoc2026/input/day02.txt").trim();
+
+var position -> 0; // index into the track, 0 = red
+var total -> 0;
+
+for i in 0 to program.length() - 1 {
+    let target -> track.indexOf(program[i]);
+    if (target < 0) { continue; } // skip newlines or other characters
+
+    // Always move forward; landing on the same colour means a full lap.
+    var distance -> (target - position + 6) % 6;
+    if (distance == 0) { distance = 6; }
+
+    total += distance;
+    position = target;
+}
+
+print total;

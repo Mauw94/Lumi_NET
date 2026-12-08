@@ -41,6 +41,7 @@ public enum TokenKind
     GreaterThanEqual,
     PlusAssign,
     MinusAssign,
+    StarAssign,
     Increment,
     Decrement,
     Arrow,

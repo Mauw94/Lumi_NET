@@ -81,5 +81,10 @@ internal sealed class VirtualMachineError(string message) : Exception(message)
     internal static VirtualMachineError MissingClosureEnvironment() => new("Closure capture access requires an active closure environment.");
     internal static VirtualMachineError InvalidCaptureIndex(int index, int count) => new($"Capture index {index} is out of range for environment of size {count}.");
     internal static VirtualMachineError CaptureTargetNotCell(ValueKind kind) => new($"Captured value must be backed by a reference cell, got {kind}.");
+    internal static VirtualMachineError UnknownStringMethod(string methodName) => new($"Unknown string method: {methodName}.");
+    internal static VirtualMachineError UnknownMapMethod(string methodName) => new($"Unknown map method: {methodName}.");
+    internal static VirtualMachineError InvalidNumberFormat(string text) => new($"Cannot convert \"{text}\" to a number.");
+    internal static VirtualMachineError InvalidIndexType(ValueKind kind) => new($"Index must be a number, got {kind}.");
+    internal static VirtualMachineError IndexAssignmentNotSupported(ValueKind kind) => new($"Cannot assign by index into a value of kind {kind}.");
     internal static VirtualMachineError UndefinedFunctionDescriptor(int functionId) => new($"Undefined function descriptor id: {functionId}.");
 }

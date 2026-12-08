@@ -1,0 +1,32 @@
+// Advent of Code 2026, day 3, part 1.
+// Input: a grid of trees (#) and bare ground (.).
+// Answer: the number of grid-aligned squares whose four corners are all trees.
+//
+// Put your puzzle input in Examples/aoc2026/input/day03.txt (inputs are git-ignored).
+
+let grid -> File.readLines("Examples/aoc2026/input/day03.txt");
+let rows -> grid.length();
+let cols -> grid[0].length();
+
+fn isTree(r, c) {
+    return grid[r][c] == "#";
+}
+
+var squares -> 0;
+
+for r in 0 to rows - 1 {
+    for c in 0 to cols - 1 {
+        if (!isTree(r, c)) { continue; }
+
+        // Grow the square from its top-left corner until it falls off the grid.
+        var size -> 1;
+        while (r + size < rows && c + size < cols) {
+            if (isTree(r, c + size) && isTree(r + size, c) && isTree(r + size, c + size)) {
+                squares += 1;
+            }
+            size += 1;
+        }
+    }
+}
+
+print squares;

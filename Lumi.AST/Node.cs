@@ -154,6 +154,14 @@ public class WhileStatement : Node
     public required Node Body { get; set; }
 }
 
+public class BreakStatement : Node
+{
+}
+
+public class ContinueStatement : Node
+{
+}
+
 // Literals and misc
 public class ArrayLiteral : Node
 {

@@ -22,7 +22,10 @@ public sealed class VirtualMachine
     private int _variableCount;
 
     // Heap for dynamically allocated objects (arrays, structs, strings, etc.).
-    private readonly HeapManager _heap = new();
+    // Starts small and grows on demand, so large puzzle inputs fit without tuning.
+    private const int InitialHeapCapacity = 1024;
+    private const int MaxHeapCapacity = 1 << 24;
+    private readonly HeapManager _heap = new(InitialHeapCapacity, MaxHeapCapacity);
 
     private readonly Stack<CallFrame> _callStack = [];
     private IReadOnlyDictionary<string, int> _functionAddresses = new Dictionary<string, int>();
@@ -206,21 +209,18 @@ public sealed class VirtualMachine
 
                 case InstructionKind.IndexArray:
                     {
-                        var index = (int)_stack[--_stackTop].Number;
-                        var heapHandle = _stack[--_stackTop];
+                        var indexValue = _stack[--_stackTop];
+                        var target = _stack[--_stackTop];
+                        _stack[_stackTop++] = LoadIndex(target, indexValue);
+                        break;
+                    }
 
-                        if (!heapHandle.IsHeapAllocated())
-                            throw VirtualMachineError.IndexTargetNotArray(heapHandle.Kind);
-
-                        var heapObject = _heap.Get<HeapObject>(heapHandle.GetRequiredHeapHandle());
-
-                        if (heapObject is not HeapArrayObject arrayObject)
-                            throw VirtualMachineError.IndexTargetNotArray(heapObject.Kind);
-
-                        if (index < 0 || index >= arrayObject.Elements.Count)
-                            throw VirtualMachineError.IndexOutOfRange(index, arrayObject.Elements.Count);
-
-                        _stack[_stackTop++] = arrayObject.Elements[index];
+                case InstructionKind.StoreIndex:
+                    {
+                        var value = _stack[--_stackTop];
+                        var indexValue = _stack[--_stackTop];
+                        var target = _stack[--_stackTop];
+                        StoreIndex(target, indexValue, value);
                         break;
                     }
 
@@ -230,6 +230,14 @@ public sealed class VirtualMachine
                         _stack[_stackTop++] = ReadVariableSlot(slot);
                         break;
                     }
+
+                case InstructionKind.LoadGlobal:
+                    _stack[_stackTop++] = ReadVariableSlot(instruction.GetSafeIntOperand());
+                    break;
+
+                case InstructionKind.StoreGlobal:
+                    WriteVariableSlot(instruction.GetSafeIntOperand(), _stack[--_stackTop]);
+                    break;
 
                 case InstructionKind.LoadCapture:
                     {
@@ -267,11 +275,27 @@ public sealed class VirtualMachine
                         break;
                     }
 
+                case InstructionKind.Geq:
+                    {
+                        var b = _stack[--_stackTop];
+                        var a = _stack[--_stackTop];
+                        _stack[_stackTop++] = Value.FromBoolean(a.Number >= b.Number);
+                        break;
+                    }
+
                 case InstructionKind.Eq:
                     {
                         var b = _stack[--_stackTop];
                         var a = _stack[--_stackTop];
-                        _stack[_stackTop++] = Value.FromBoolean(a.Number == b.Number);
+                        _stack[_stackTop++] = Value.FromBoolean(ValuesEqual(a, b));
+                        break;
+                    }
+
+                case InstructionKind.Neq:
+                    {
+                        var b = _stack[--_stackTop];
+                        var a = _stack[--_stackTop];
+                        _stack[_stackTop++] = Value.FromBoolean(!ValuesEqual(a, b));
                         break;
                     }
 
@@ -339,7 +363,7 @@ public sealed class VirtualMachine
                         var target = _stack[receiverIndex];
                         var heapObject = _heap.Get<HeapObject>(target.GetRequiredHeapHandle());
 
-                        if (heapObject is HeapArrayObject)
+                        if (heapObject is HeapArrayObject or HeapStringObject or HeapMapObject)
                         {
                             var args = new Value[argumentCount];
                             for (int i = argumentCount - 1; i >= 0; i--)
@@ -434,21 +458,108 @@ public sealed class VirtualMachine
                 case InstructionKind.Print:
                     {
                         var result = _stack[--_stackTop];
-                        if (result.Kind == ValueKind.HeapObject)
-                        {
-                            var heapObject = _heap.Get<HeapObject>(result.GetRequiredHeapHandle());
-                            Console.WriteLine(heapObject.PrintValue());
-                        }
-                        else
-                        {
-                            Console.WriteLine(result.PrintValue());
-                        }
+                        Console.WriteLine(_heap.FormatValue(result));
                         break;
                     }
             }
             _ip += 1;
         }
         _executedInstructionCount = _ip;
+    }
+
+    /// <summary>
+    /// Compares two values for <c>==</c> and <c>!=</c>: numbers and booleans by value, strings by content,
+    /// other heap objects (lists, maps, structs) by reference.
+    /// </summary>
+    private bool ValuesEqual(Value a, Value b)
+    {
+        if (a.Equals(b))
+            return true;
+
+        // Strings are interned, so equal handles already cover equal strings.
+        // Compare contents anyway in case a string was created outside the intern table.
+        return TryGetStringValue(a, out var aText)
+            && TryGetStringValue(b, out var bText)
+            && string.Equals(aText, bText, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Reads <c>target[index]</c> for lists (by position), strings (a one-character string) and maps (by key).
+    /// A missing map key yields <c>undefined</c>.
+    /// </summary>
+    private Value LoadIndex(Value target, Value indexValue)
+    {
+        if (!target.IsHeapAllocated())
+            throw VirtualMachineError.IndexTargetNotArray(target.Kind);
+
+        var heapObject = _heap.Get<HeapObject>(target.GetRequiredHeapHandle());
+
+        switch (heapObject)
+        {
+            case HeapArrayObject arrayObject:
+                {
+                    var index = RequireIndex(indexValue);
+                    if (index < 0 || index >= arrayObject.Elements.Count)
+                        throw VirtualMachineError.IndexOutOfRange(index, arrayObject.Elements.Count);
+
+                    return arrayObject.Elements[index];
+                }
+
+            case HeapStringObject stringObject:
+                {
+                    var index = RequireIndex(indexValue);
+                    if (index < 0 || index >= stringObject.Value.Length)
+                        throw VirtualMachineError.IndexOutOfRange(index, stringObject.Value.Length);
+
+                    _heap.MaybeCollect(Roots([target]));
+                    return Value.FromHeapObject(_heap.InternString(stringObject.Value[index].ToString()));
+                }
+
+            case HeapMapObject mapObject:
+                return mapObject.TryGet(indexValue, out var value) ? value : Value.Undefined();
+
+            default:
+                throw VirtualMachineError.IndexTargetNotArray(heapObject.Kind);
+        }
+    }
+
+    /// <summary>
+    /// Writes <c>target[index] = value</c> for lists (existing positions only) and maps (any key).
+    /// </summary>
+    private void StoreIndex(Value target, Value indexValue, Value value)
+    {
+        if (!target.IsHeapAllocated())
+            throw VirtualMachineError.IndexAssignmentNotSupported(target.Kind);
+
+        var heapObject = _heap.Get<HeapObject>(target.GetRequiredHeapHandle());
+
+        switch (heapObject)
+        {
+            case HeapArrayObject arrayObject:
+                {
+                    var index = RequireIndex(indexValue);
+                    if (index < 0 || index >= arrayObject.Elements.Count)
+                        throw VirtualMachineError.IndexOutOfRange(index, arrayObject.Elements.Count);
+
+                    arrayObject.Elements[index] = value;
+                    return;
+                }
+
+            case HeapMapObject mapObject:
+                mapObject.Set(indexValue, value);
+                return;
+
+            default:
+                throw VirtualMachineError.IndexAssignmentNotSupported(heapObject.Kind);
+        }
+    }
+
+    private static int RequireIndex(Value indexValue)
+    {
+        if (indexValue.Kind != ValueKind.Number)
+            throw VirtualMachineError.InvalidIndexType(indexValue.Kind);
+
+        return (int)indexValue.Number;
     }
 
     /// <summary>

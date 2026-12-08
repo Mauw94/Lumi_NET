@@ -4,13 +4,48 @@ namespace Lumi.StdLib.Tests;
 public sealed class StandardLibraryRegistryTests
 {
     [TestMethod]
-    public void PreludeGlobals_Contains_File_Global()
+    public void PreludeGlobals_Contains_File_Map_And_Math_Globals()
     {
-        var globals = StandardLibraryRegistry.PreludeGlobals.ToArray();
+        var globals = StandardLibraryRegistry.PreludeGlobals.ToDictionary(static g => g.Name);
 
-        Assert.HasCount(1, globals);
-        Assert.AreEqual(StandardLibraryRegistry.FilePreludeName, globals[0].Name);
-        Assert.AreEqual(StdLibTypeDescriptor.NativeObject(StandardLibraryRegistry.FilePreludeName), globals[0].Type);
+        Assert.HasCount(3, globals);
+        foreach (var name in new[] { StandardLibraryRegistry.FilePreludeName, StandardLibraryRegistry.MapPreludeName, StandardLibraryRegistry.MathPreludeName })
+        {
+            Assert.IsTrue(globals.ContainsKey(name), $"Missing prelude global {name}");
+            Assert.AreEqual(StdLibTypeDescriptor.NativeObject(name), globals[name].Type);
+        }
+    }
+
+    [TestMethod]
+    public void TryGetStringMethod_Split_Takes_A_String_And_Returns_A_List()
+    {
+        var found = StandardLibraryRegistry.TryGetStringMethod(StdLibConstants.StringMethods.Split, out var descriptor);
+
+        Assert.IsTrue(found);
+        Assert.IsNotNull(descriptor);
+        Assert.HasCount(1, descriptor.ParameterTypes);
+        Assert.AreEqual(StdLibTypeDescriptor.String(), descriptor.ParameterTypes[0]);
+        Assert.AreEqual(StdLibTypeDescriptor.Array(), descriptor.ReturnType);
+    }
+
+    [TestMethod]
+    public void TryGetMapMethod_Has_Returns_Boolean()
+    {
+        var found = StandardLibraryRegistry.TryGetMapMethod(StdLibConstants.MapMethods.Has, out var descriptor);
+
+        Assert.IsTrue(found);
+        Assert.IsNotNull(descriptor);
+        Assert.AreEqual(StdLibTypeDescriptor.Boolean(), descriptor.ReturnType);
+    }
+
+    [TestMethod]
+    public void TryGetPreludeMethod_Map_Create_Returns_Map()
+    {
+        var found = StandardLibraryRegistry.TryGetPreludeMethod(StandardLibraryRegistry.MapPreludeName, StdLibConstants.MapPreludeMethods.Create, out var descriptor);
+
+        Assert.IsTrue(found);
+        Assert.IsNotNull(descriptor);
+        Assert.AreEqual(StdLibTypeDescriptor.Map(), descriptor.ReturnType);
     }
 
     [TestMethod]
