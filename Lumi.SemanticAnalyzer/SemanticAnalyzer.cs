@@ -17,6 +17,7 @@ public sealed class SemanticAnalyzer
     private readonly Dictionary<string, Dictionary<string, (TypeKind Type, string? StructName)>> _structFieldTypes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Dictionary<string, StructMethodSignature>> _structMethods = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (TypeKind Type, string? StructName)> _listElementTypes = new(StringComparer.Ordinal);
+    private int _loopDepth;
 
     public SemanticAnalyzer()
     {
@@ -108,6 +109,26 @@ public sealed class SemanticAnalyzer
 
             case BinaryExpression binExpr:
                 VisitBinaryExpression(binExpr);
+                break;
+
+            case LogicalExpression logicalExpr:
+                Visit(logicalExpr.Left);
+                Visit(logicalExpr.Right);
+                break;
+
+            case BreakStatement:
+                if (_loopDepth == 0)
+                    throw SemanticAnalyzerError.LoopControlOutsideLoop("break");
+                break;
+
+            case ContinueStatement:
+                if (_loopDepth == 0)
+                    throw SemanticAnalyzerError.LoopControlOutsideLoop("continue");
+                break;
+
+            case ReturnStatement returnStmt:
+                if (returnStmt.Argument is not null)
+                    Visit(returnStmt.Argument);
                 break;
 
             case AssignmentExpression assignExpr:
@@ -348,7 +369,9 @@ public sealed class SemanticAnalyzer
             Visit(forStmt.Step);
 
         // Analyze the body
+        _loopDepth++;
         Visit(forStmt.Body);
+        _loopDepth--;
 
         _scopes.ExitScope();
     }
@@ -362,7 +385,9 @@ public sealed class SemanticAnalyzer
 
         _scopes.EnterScope();
 
+        _loopDepth++;
         Visit(whileStmt.Body);
+        _loopDepth--;
 
         _scopes.ExitScope();
     }
@@ -423,6 +448,19 @@ public sealed class SemanticAnalyzer
             return;
         }
 
+        if (assignExpr.Left is IndexExpression indexAssignment)
+        {
+            Visit(indexAssignment.Object);
+            Visit(indexAssignment.Index);
+            Visit(assignExpr.Right);
+
+            var targetType = InferType(indexAssignment.Object);
+            if (targetType is not (TypeKind.Array or TypeKind.Map or TypeKind.Unknown))
+                throw SemanticAnalyzerError.InvalidAssignmentTarget();
+
+            return;
+        }
+
         throw SemanticAnalyzerError.InvalidAssignmentTarget();
     }
 
@@ -479,8 +517,11 @@ public sealed class SemanticAnalyzer
             _scopes.RegisterSymbol(paramSymbol);
         }
 
-        // Analyze the function body
+        // Analyze the function body. Loops outside the function don't apply to break/continue inside it.
+        var outerLoopDepth = _loopDepth;
+        _loopDepth = 0;
         Visit(funcDecl.Body);
+        _loopDepth = outerLoopDepth;
 
         _scopes.ExitScope();
     }
@@ -536,7 +577,7 @@ public sealed class SemanticAnalyzer
             return;
         }
 
-        if (objectType == TypeKind.Array)
+        if (objectType is TypeKind.Array or TypeKind.Unknown)
             return;
 
         if (objectType == TypeKind.NativeObject)
@@ -595,6 +636,31 @@ public sealed class SemanticAnalyzer
 
             return;
         }
+
+        if (objectType == TypeKind.String)
+        {
+            if (!StandardLibraryRegistry.TryGetStringMethod(memberExpr.Property.Name, out var descriptor) || descriptor is null)
+                throw SemanticAnalyzerError.UnknownStringMethod(memberExpr.Property.Name);
+
+            ValidateMethodArguments("string", memberExpr.Property.Name, descriptor.ParameterTypes, callExpr.Arguments);
+
+            return;
+        }
+
+        if (objectType == TypeKind.Map)
+        {
+            if (!StandardLibraryRegistry.TryGetMapMethod(memberExpr.Property.Name, out var descriptor) || descriptor is null)
+                throw SemanticAnalyzerError.UnknownMapMethod(memberExpr.Property.Name);
+
+            ValidateMethodArguments("map", memberExpr.Property.Name, descriptor.ParameterTypes, callExpr.Arguments);
+
+            return;
+        }
+
+        // The receiver's type isn't known statically (e.g. a function parameter or a list element),
+        // so the method is resolved at runtime.
+        if (objectType == TypeKind.Unknown)
+            return;
 
         var (_, structName) = InferTypeInfo(memberExpr.Object);
         if (objectType == TypeKind.NativeObject)
@@ -724,6 +790,7 @@ public sealed class SemanticAnalyzer
             "string" or "str" => TypeKind.String,
             "bool" or "boolean" => TypeKind.Boolean,
             "list" or "array" => TypeKind.Array,
+            "map" => TypeKind.Map,
             _ => TypeKind.Unknown,
         };
 
@@ -769,6 +836,11 @@ public sealed class SemanticAnalyzer
 
                 return (TypeKind.Unknown, null);
             }
+
+            if (objectTypeInfo.Type == TypeKind.String)
+                return (TypeKind.String, null);
+
+            return (TypeKind.Unknown, null);
         }
 
         return InferTypeFromNode(node);
@@ -808,12 +880,38 @@ public sealed class SemanticAnalyzer
             StringNode => (TypeKind.String, null),
             BooleanNode => (TypeKind.Boolean, null),
             ArrayLiteral => (TypeKind.Array, null),
-            BinaryExpression => (TypeKind.Int, null), // Simplified: assume arithmetic results in numbers
+            BinaryExpression binaryExpression => InferBinaryExpressionType(binaryExpression),
+            LogicalExpression => (TypeKind.Boolean, null),
+            UnaryExpression unaryExpression => unaryExpression.Operator == "!" ? (TypeKind.Boolean, null) : (TypeKind.Int, null),
             NewExpression newExpression when _structFieldOrder.ContainsKey(newExpression.TypeName.Name) => (TypeKind.Struct, newExpression.TypeName.Name),
             MemberExpression memberExpression => InferMemberExpressionType(memberExpression),
             CallExpression callExpression => InferCallExpressionType(callExpression),
             _ => (TypeKind.Unknown, null)
         };
+    }
+
+    private (TypeKind Type, string? StructName) InferBinaryExpressionType(BinaryExpression binaryExpression)
+    {
+        switch (binaryExpression.Operator)
+        {
+            case "==" or "!=" or "<" or ">" or "<=" or ">=":
+                return (TypeKind.Boolean, null);
+
+            case "+":
+                var left = InferType(binaryExpression.Left);
+                var right = InferType(binaryExpression.Right);
+
+                if (left == TypeKind.String || right == TypeKind.String)
+                    return (TypeKind.String, null);
+
+                if (left == TypeKind.Unknown || right == TypeKind.Unknown)
+                    return (TypeKind.Unknown, null);
+
+                return (TypeKind.Int, null);
+
+            default:
+                return (TypeKind.Int, null);
+        }
     }
 
     private (TypeKind Type, string? StructName) InferCallExpressionType(CallExpression callExpression)
@@ -827,6 +925,20 @@ public sealed class SemanticAnalyzer
             && arrayMethod is not null)
         {
             return ToSemanticType(arrayMethod.ReturnType);
+        }
+
+        if (objectType == TypeKind.String
+            && StandardLibraryRegistry.TryGetStringMethod(memberExpression.Property.Name, out var stringMethod)
+            && stringMethod is not null)
+        {
+            return ToSemanticType(stringMethod.ReturnType);
+        }
+
+        if (objectType == TypeKind.Map
+            && StandardLibraryRegistry.TryGetMapMethod(memberExpression.Property.Name, out var mapMethod)
+            && mapMethod is not null)
+        {
+            return ToSemanticType(mapMethod.ReturnType);
         }
 
         if (objectType == TypeKind.NativeObject
@@ -910,6 +1022,7 @@ public sealed class SemanticAnalyzer
             StdLibValueType.String => (TypeKind.String, null),
             StdLibValueType.Boolean => (TypeKind.Boolean, null),
             StdLibValueType.Array => (TypeKind.Array, null),
+            StdLibValueType.Map => (TypeKind.Map, null),
             StdLibValueType.NativeObject => (TypeKind.NativeObject, descriptor.Name),
             StdLibValueType.Undefined => (TypeKind.Undefined, null),
             _ => (TypeKind.Unknown, null)

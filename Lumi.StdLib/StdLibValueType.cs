@@ -11,6 +11,7 @@ public enum StdLibValueType
     String,
     Boolean,
     Array,
+    Map,
     NativeObject,
     Undefined,
 }

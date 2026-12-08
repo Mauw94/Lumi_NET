@@ -225,6 +225,9 @@ public sealed class Lexer(string source)
                 case '+' when next == '+': Advance(); Advance(); return Token.WithPositions(TokenKind.Increment, startLine, startCol, _line, _column);
                 case '-' when next == '-': Advance(); Advance(); return Token.WithPositions(TokenKind.Decrement, startLine, startCol, _line, _column);
                 case '-' when next == '>': Advance(); Advance(); return Token.WithPositions(TokenKind.Arrow, startLine, startCol, _line, _column);
+                case '*' when next == '=': Advance(); Advance(); return Token.WithPositions(TokenKind.StarAssign, startLine, startCol, _line, _column);
+                case '&' when next == '&': Advance(); Advance(); return Token.WithPositions(TokenKind.LogicalAnd, startLine, startCol, _line, _column);
+                case '|' when next == '|': Advance(); Advance(); return Token.WithPositions(TokenKind.LogicalOr, startLine, startCol, _line, _column);
             }
         }
 

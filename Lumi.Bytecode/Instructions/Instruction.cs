@@ -62,6 +62,8 @@ public readonly struct Instruction
 
     public static Instruction StoreVar(Label label) => new(InstructionKind.StoreVar, label.Id);
     public static Instruction LoadVar(Label label) => new(InstructionKind.LoadVar, label.Id);
+    public static Instruction LoadGlobal(Label label) => new(InstructionKind.LoadGlobal, label.Id);
+    public static Instruction StoreGlobal(Label label) => new(InstructionKind.StoreGlobal, label.Id);
     public static Instruction PushConst(int constIndex) => new(InstructionKind.PushConst, constIndex);
     public static Instruction Pop() => new(InstructionKind.Pop);
     public static Instruction Add() => new(InstructionKind.Add);
@@ -75,6 +77,7 @@ public readonly struct Instruction
     public static Instruction StoreField(string fieldName) => new(InstructionKind.StoreField, fieldName);
     public static Instruction MakeArray(int elementCount) => new(InstructionKind.MakeArray, elementCount);
     public static Instruction IndexArray() => new(InstructionKind.IndexArray);
+    public static Instruction StoreIndex() => new(InstructionKind.StoreIndex);
     public static Instruction MakeClosure(int functionAddress) => new(InstructionKind.MakeClosure, functionAddress);
     public static Instruction LoadCapture(int captureIndex) => new(InstructionKind.LoadCapture, captureIndex);
     public static Instruction StoreCapture(int captureIndex) => new(InstructionKind.StoreCapture, captureIndex);

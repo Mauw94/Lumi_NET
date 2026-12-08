@@ -9,6 +9,7 @@ internal enum ValueKind
     String,
     Boolean,
     Array,
+    Map,
     Struct,
     NativeObject,
     Function,

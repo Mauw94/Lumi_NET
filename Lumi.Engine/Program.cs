@@ -8,6 +8,11 @@ var serviceProvider = new ServiceCollection()
     .AddLumiEngine()
     .BuildServiceProvider();
 
+#if DEBUG
+var repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+Directory.SetCurrentDirectory(repoRoot);
+#endif
+
 while (true)
 {
     Console.WriteLine("Execute S or R? (script/repl)");

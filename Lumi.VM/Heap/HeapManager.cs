@@ -5,19 +5,52 @@
 /// </summary>
 internal sealed class HeapManager
 {
-    private readonly HeapObject[] _slots = [];
+    private HeapObject[] _slots = [];
     private readonly Stack<int> _freeSlots = [];
     private readonly Dictionary<string, HeapHandle> _internedStrings = new(StringComparer.Ordinal);
+    private readonly int _maxCapacity;
 
-    public HeapManager(int capacity = 1024)
+    /// <summary>
+    /// Creates a heap with <paramref name="capacity"/> slots.
+    /// </summary>
+    /// <param name="capacity">The initial number of slots.</param>
+    /// <param name="maxCapacity">
+    /// The number of slots the heap may grow to when a collection cannot free enough slots.
+    /// Defaults to <paramref name="capacity"/>, which keeps the heap at a fixed size.
+    /// </param>
+    public HeapManager(int capacity = 1024, int? maxCapacity = null)
     {
         _slots = new HeapObject[capacity];
         _freeSlots = new Stack<int>(capacity);
+        _maxCapacity = Math.Max(capacity, maxCapacity ?? capacity);
 
         for (int i = capacity - 1; i >= 0; i--)
         {
             _freeSlots.Push(i);
         }
+    }
+
+    public int Capacity => _slots.Length;
+
+    /// <summary>
+    /// Doubles the slot array (bounded by the maximum capacity) and adds the new slots to the free list.
+    /// </summary>
+    /// <returns>True if the heap grew, false if it is already at its maximum capacity.</returns>
+    private bool TryGrow()
+    {
+        var oldSize = _slots.Length;
+        if (oldSize >= _maxCapacity)
+            return false;
+
+        var newSize = (int)Math.Min((long)Math.Max(oldSize, 1) * 2, _maxCapacity);
+        Array.Resize(ref _slots, newSize);
+
+        for (int i = newSize - 1; i >= oldSize; i--)
+        {
+            _freeSlots.Push(i);
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -31,7 +64,8 @@ internal sealed class HeapManager
     {
         if (!_freeSlots.TryPop(out var slot))
         {
-            throw HeapError.OutOfMemory();
+            if (!TryGrow() || !_freeSlots.TryPop(out slot))
+                throw HeapError.OutOfMemory();
         }
 
         heapObject.IsMarked = false;
@@ -83,6 +117,19 @@ internal sealed class HeapManager
     public string GetStringValue(HeapHandle handle) => Get<HeapStringObject>(handle).Value;
 
     /// <summary>
+    /// Returns true and the text when <paramref name="value"/> refers to a heap string.
+    /// </summary>
+    public bool TryGetString(Value value, out string text)
+    {
+        text = string.Empty;
+        if (!value.IsHeapAllocated() || Get(value.GetRequiredHeapHandle()) is not HeapStringObject stringObject)
+            return false;
+
+        text = stringObject.Value;
+        return true;
+    }
+
+    /// <summary>
     /// Attempts to retrieve the handle for the specified interned string. 
     /// If the string is found and its corresponding heap object is still valid, the method returns true and outputs the handle; 
     /// otherwise, it returns false and outputs a default handle. 
@@ -124,9 +171,10 @@ internal sealed class HeapManager
 
         CollectGarbage(roots);
 
-        if (_freeSlots.Count < requestSlots)
+        while (_freeSlots.Count < requestSlots)
         {
-            throw HeapError.OutOfMemory();
+            if (!TryGrow())
+                throw HeapError.OutOfMemory();
         }
     }
 
@@ -145,11 +193,28 @@ internal sealed class HeapManager
 
     public int FreeCount => _freeSlots.Count;
 
-    public string FormatValue(Value value)
-    {
-        if (value.IsHeapAllocated()) return Get(value.GetRequiredHeapHandle()).PrintValue();
+    /// <summary>
+    /// Formats a value for printing, following references into arrays, maps and structs.
+    /// </summary>
+    public string FormatValue(Value value) => FormatValue(value, depth: 0);
 
-        return value.PrintValue();
+    private string FormatValue(Value value, int depth)
+    {
+        if (!value.IsHeapAllocated())
+            return value.PrintValue();
+
+        var obj = Get(value.GetRequiredHeapHandle());
+        if (depth > 32)
+            return "...";
+
+        return obj switch
+        {
+            HeapArrayObject array => "[" + string.Join(", ", array.Elements.Select(v => FormatValue(v, depth + 1))) + "]",
+            HeapMapObject map => "{" + string.Join(", ", map.Entries.Select(e => $"{FormatValue(e.Key, depth + 1)}: {FormatValue(e.Value, depth + 1)}")) + "}",
+            HeapStructObject structObject => "{" + string.Join(", ", (structObject.Fields ?? []).Select(kv => $"{kv.Key}: {FormatValue(kv.Value, depth + 1)}")) + "}",
+            HeapCellObject cell => FormatValue(cell.Value, depth + 1),
+            _ => obj.PrintValue(),
+        };
     }
 
     void MarkRoots(IEnumerable<Value> roots)

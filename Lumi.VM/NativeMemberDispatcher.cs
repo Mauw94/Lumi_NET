@@ -13,13 +13,15 @@ internal static class NativeMemberDispatcher
         var target = heap.Get<HeapObject>(receiverValue.GetRequiredHeapHandle());
         return target.Kind switch
         {
-            ValueKind.Array => InvokeArrayMethod((HeapArrayObject)target, receiverValue, methodName, args),
+            ValueKind.Array => InvokeArrayMethod(heap, (HeapArrayObject)target, receiverValue, methodName, args),
+            ValueKind.String => InvokeStringMethod(heap, (HeapStringObject)target, methodName, args),
+            ValueKind.Map => InvokeMapMethod(heap, (HeapMapObject)target, receiverValue, methodName, args),
             ValueKind.NativeObject => InvokePreludeMethod(heap, (HeapNativeObject)target, methodName, args),
             _ => throw VirtualMachineError.MethodTargetNotSupported(methodName, target.Kind)
         };
     }
 
-    private static Value InvokeArrayMethod(HeapArrayObject target, Value receiverValue, string methodName, IReadOnlyList<Value> args)
+    private static Value InvokeArrayMethod(HeapManager heap, HeapArrayObject target, Value receiverValue, string methodName, IReadOnlyList<Value> args)
     {
         if (target.Elements is null)
             throw VirtualMachineError.ListMethodTargetNotArray(target.Kind);
@@ -29,15 +31,228 @@ internal static class NativeMemberDispatcher
 
         ValidateArgumentCount(methodName, descriptor!.ParameterTypes.Count, args.Count);
 
+        var elements = target.Elements;
+
         return methodName switch
         {
             StdLibConstants.ArrayMethods.Add => AddArrayItem(target, args[0], receiverValue),
             StdLibConstants.ArrayMethods.Remove => RemoveArrayItem(target, args[0]),
-            StdLibConstants.ArrayMethods.Length => Value.FromNumber(target.Elements.Count),
-            StdLibConstants.ArrayMethods.Contains => Value.FromBoolean(target.Elements.Contains(args[0])),
+            StdLibConstants.ArrayMethods.RemoveAt => RemoveArrayItemAt(target, args[0]),
+            StdLibConstants.ArrayMethods.Length => Value.FromNumber(elements.Count),
+            StdLibConstants.ArrayMethods.Contains => Value.FromBoolean(elements.Contains(args[0])),
+            StdLibConstants.ArrayMethods.IndexOf => Value.FromNumber(elements.IndexOf(args[0])),
+            StdLibConstants.ArrayMethods.Sort => SortArray(heap, target, receiverValue),
+            StdLibConstants.ArrayMethods.Reverse => ReverseArray(target, receiverValue),
+            StdLibConstants.ArrayMethods.Join => JoinArray(heap, target, args[0]),
+            StdLibConstants.ArrayMethods.Sum => Value.FromNumber(elements.Sum(static v => v.Number)),
+            StdLibConstants.ArrayMethods.Min => ArrayExtreme(heap, target, methodName, pickLarger: false),
+            StdLibConstants.ArrayMethods.Max => ArrayExtreme(heap, target, methodName, pickLarger: true),
             _ => throw VirtualMachineError.UnknownListMethod(methodName)
         };
     }
+
+    private static Value RemoveArrayItemAt(HeapArrayObject target, Value indexValue)
+    {
+        var index = ToIndex(indexValue);
+        if (index < 0 || index >= target.Elements.Count)
+            throw VirtualMachineError.IndexOutOfRange(index, target.Elements.Count);
+
+        var removed = target.Elements[index];
+        target.Elements.RemoveAt(index);
+
+        return removed;
+    }
+
+    private static Value SortArray(HeapManager heap, HeapArrayObject target, Value receiverValue)
+    {
+        var comparer = Comparer<Value>.Create((a, b) => CompareValues(heap, a, b));
+        // List.Sort is unstable; sort a copy with OrderBy so equal elements keep their order.
+        var sorted = target.Elements.OrderBy(static v => v, comparer).ToList();
+        target.Elements.Clear();
+        target.Elements.AddRange(sorted);
+
+        return receiverValue;
+    }
+
+    private static Value ReverseArray(HeapArrayObject target, Value receiverValue)
+    {
+        target.Elements.Reverse();
+
+        return receiverValue;
+    }
+
+    private static Value JoinArray(HeapManager heap, HeapArrayObject target, Value separatorValue)
+    {
+        var separator = GetRequiredStringArgument(StdLibConstants.ArrayMethods.Join, 0, separatorValue, heap);
+        var parts = target.Elements.Select(v => heap.TryGetString(v, out var text) ? text : heap.FormatValue(v));
+
+        return NewString(heap, string.Join(separator, parts));
+    }
+
+    private static Value ArrayExtreme(HeapManager heap, HeapArrayObject target, string methodName, bool pickLarger)
+    {
+        if (target.Elements.Count == 0)
+            throw VirtualMachineError.InvalidFunctionCall($"Cannot take '{methodName}' of an empty list.");
+
+        var best = target.Elements[0];
+        for (var i = 1; i < target.Elements.Count; i++)
+        {
+            var comparison = CompareValues(heap, target.Elements[i], best);
+            if (pickLarger ? comparison > 0 : comparison < 0)
+                best = target.Elements[i];
+        }
+
+        return best;
+    }
+
+    /// <summary>
+    /// Orders values for sorting: numbers numerically, strings ordinally, booleans false before true.
+    /// Mixed kinds are ordered by kind so sorting never throws.
+    /// </summary>
+    internal static int CompareValues(HeapManager heap, Value a, Value b)
+    {
+        var aIsString = heap.TryGetString(a, out var aText);
+        var bIsString = heap.TryGetString(b, out var bText);
+
+        if (aIsString && bIsString)
+            return string.CompareOrdinal(aText, bText);
+
+        if (a.Kind == ValueKind.Number && b.Kind == ValueKind.Number)
+            return a.Number.CompareTo(b.Number);
+
+        if (a.Kind == ValueKind.Boolean && b.Kind == ValueKind.Boolean)
+            return a.Bool.CompareTo(b.Bool);
+
+        return a.Kind.CompareTo(b.Kind);
+    }
+
+    private static Value InvokeStringMethod(HeapManager heap, HeapStringObject target, string methodName, IReadOnlyList<Value> args)
+    {
+        if (!StandardLibraryRegistry.TryGetStringMethod(methodName, out var descriptor))
+            throw VirtualMachineError.UnknownStringMethod(methodName);
+
+        ValidateArgumentCount(methodName, descriptor!.ParameterTypes.Count, args.Count);
+
+        var text = target.Value;
+
+        return methodName switch
+        {
+            StdLibConstants.StringMethods.Length => Value.FromNumber(text.Length),
+            StdLibConstants.StringMethods.ToInt => ParseNumber(text),
+            StdLibConstants.StringMethods.Trim => NewString(heap, text.Trim()),
+            StdLibConstants.StringMethods.Split => SplitString(heap, text, GetRequiredStringArgument(methodName, 0, args[0], heap)),
+            StdLibConstants.StringMethods.Chars => NewArray(heap, text.Select(c => NewString(heap, c.ToString()))),
+            StdLibConstants.StringMethods.IndexOf => Value.FromNumber(text.IndexOf(GetRequiredStringArgument(methodName, 0, args[0], heap), StringComparison.Ordinal)),
+            StdLibConstants.StringMethods.Contains => Value.FromBoolean(text.Contains(GetRequiredStringArgument(methodName, 0, args[0], heap), StringComparison.Ordinal)),
+            StdLibConstants.StringMethods.Substring => Substring(heap, text, args),
+            StdLibConstants.StringMethods.StartsWith => Value.FromBoolean(text.StartsWith(GetRequiredStringArgument(methodName, 0, args[0], heap), StringComparison.Ordinal)),
+            StdLibConstants.StringMethods.EndsWith => Value.FromBoolean(text.EndsWith(GetRequiredStringArgument(methodName, 0, args[0], heap), StringComparison.Ordinal)),
+            StdLibConstants.StringMethods.Replace => NewString(heap, text.Replace(
+                GetRequiredStringArgument(methodName, 0, args[0], heap),
+                GetRequiredStringArgument(methodName, 1, args[1], heap),
+                StringComparison.Ordinal)),
+            _ => throw VirtualMachineError.UnknownStringMethod(methodName)
+        };
+    }
+
+    private static Value ParseNumber(string text)
+    {
+        if (double.TryParse(text.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var number))
+            return Value.FromNumber(number);
+
+        throw VirtualMachineError.InvalidNumberFormat(text);
+    }
+
+    /// <summary>
+    /// Splits a string on a separator. An empty separator splits on runs of whitespace and drops empty entries,
+    /// which is what most puzzle inputs like "1   2  3" need.
+    /// </summary>
+    private static Value SplitString(HeapManager heap, string text, string separator)
+    {
+        var parts = separator.Length == 0
+            ? text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+            : text.Split(separator, StringSplitOptions.None);
+
+        return NewArray(heap, parts.Select(part => NewString(heap, part)));
+    }
+
+    private static Value Substring(HeapManager heap, string text, IReadOnlyList<Value> args)
+    {
+        var start = ToIndex(args[0]);
+        var end = ToIndex(args[1]);
+
+        if (start < 0 || end > text.Length || start > end)
+            throw VirtualMachineError.InvalidFunctionCall($"substring({start}, {end}) is out of range for a string of length {text.Length}.");
+
+        return NewString(heap, text[start..end]);
+    }
+
+    private static Value InvokeMapMethod(HeapManager heap, HeapMapObject target, Value receiverValue, string methodName, IReadOnlyList<Value> args)
+    {
+        if (!StandardLibraryRegistry.TryGetMapMethod(methodName, out var descriptor))
+            throw VirtualMachineError.UnknownMapMethod(methodName);
+
+        ValidateArgumentCount(methodName, descriptor!.ParameterTypes.Count, args.Count);
+
+        switch (methodName)
+        {
+            case StdLibConstants.MapMethods.Get:
+                return target.TryGet(args[0], out var value) ? value : Value.Undefined();
+            case StdLibConstants.MapMethods.GetOr:
+                return target.TryGet(args[0], out var existing) ? existing : args[1];
+            case StdLibConstants.MapMethods.Set:
+                target.Set(args[0], args[1]);
+                return receiverValue;
+            case StdLibConstants.MapMethods.Has:
+                return Value.FromBoolean(target.ContainsKey(args[0]));
+            case StdLibConstants.MapMethods.Remove:
+                return Value.FromBoolean(target.Remove(args[0]));
+            case StdLibConstants.MapMethods.Keys:
+                return NewArray(heap, target.Keys);
+            case StdLibConstants.MapMethods.Values:
+                return NewArray(heap, target.Values);
+            case StdLibConstants.MapMethods.Length:
+                return Value.FromNumber(target.Count);
+            default:
+                throw VirtualMachineError.UnknownMapMethod(methodName);
+        }
+    }
+
+    private static Value InvokeMathPreludeMethod(string methodName, IReadOnlyList<Value> args)
+    {
+        double Arg(int i)
+        {
+            if (args[i].Kind != ValueKind.Number)
+                throw VirtualMachineError.MethodArgumentTypeMismatch(methodName, i, ValueKind.Number, args[i].Kind);
+
+            return args[i].Number;
+        }
+
+        return methodName switch
+        {
+            StdLibConstants.MathPreludeMethods.Abs => Value.FromNumber(Math.Abs(Arg(0))),
+            StdLibConstants.MathPreludeMethods.Min => Value.FromNumber(Math.Min(Arg(0), Arg(1))),
+            StdLibConstants.MathPreludeMethods.Max => Value.FromNumber(Math.Max(Arg(0), Arg(1))),
+            StdLibConstants.MathPreludeMethods.Floor => Value.FromNumber(Math.Floor(Arg(0))),
+            StdLibConstants.MathPreludeMethods.Ceil => Value.FromNumber(Math.Ceiling(Arg(0))),
+            StdLibConstants.MathPreludeMethods.Sqrt => Value.FromNumber(Math.Sqrt(Arg(0))),
+            StdLibConstants.MathPreludeMethods.Pow => Value.FromNumber(Math.Pow(Arg(0), Arg(1))),
+            _ => throw VirtualMachineError.UnknownPreludeMethod(StandardLibraryRegistry.MathPreludeName, methodName)
+        };
+    }
+
+    private static int ToIndex(Value value)
+    {
+        if (value.Kind != ValueKind.Number)
+            throw VirtualMachineError.InvalidIndexType(value.Kind);
+
+        return (int)value.Number;
+    }
+
+    private static Value NewString(HeapManager heap, string text) => Value.FromHeapObject(heap.InternString(text));
+
+    private static Value NewArray(HeapManager heap, IEnumerable<Value> values)
+        => Value.FromHeapObject(heap.Allocate(new HeapArrayObject([.. values])));
 
     private static Value InvokePreludeMethod(HeapManager heap, HeapNativeObject target, string methodName, IReadOnlyList<Value> args)
     {
@@ -51,6 +266,8 @@ internal static class NativeMemberDispatcher
         return preludeName switch
         {
             StandardLibraryRegistry.FilePreludeName => InvokeFilePreludeMethod(heap, methodName, args),
+            StandardLibraryRegistry.MapPreludeName => Value.FromHeapObject(heap.Allocate(new HeapMapObject())),
+            StandardLibraryRegistry.MathPreludeName => InvokeMathPreludeMethod(methodName, args),
             _ => throw VirtualMachineError.UnknownPreludeGlobal(preludeName)
         };
     }

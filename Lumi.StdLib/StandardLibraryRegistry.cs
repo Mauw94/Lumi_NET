@@ -8,6 +8,8 @@ namespace Lumi.StdLib;
 public static class StandardLibraryRegistry
 {
     public const string FilePreludeName = "File";
+    public const string MapPreludeName = "Map";
+    public const string MathPreludeName = "Math";
 
     /// <summary>
     /// Set of globals automatically available in the standard library by default (no import needed), keyed by their name. 
@@ -16,7 +18,9 @@ public static class StandardLibraryRegistry
     private static readonly IReadOnlyDictionary<string, PreludeGlobalDescriptor> PreludeGlobalsByName
         = new Dictionary<string, PreludeGlobalDescriptor>(StringComparer.Ordinal)
         {
-            [FilePreludeName] = new(FilePreludeName, StdLibTypeDescriptor.NativeObject(FilePreludeName))
+            [FilePreludeName] = new(FilePreludeName, StdLibTypeDescriptor.NativeObject(FilePreludeName)),
+            [MapPreludeName] = new(MapPreludeName, StdLibTypeDescriptor.NativeObject(MapPreludeName)),
+            [MathPreludeName] = new(MathPreludeName, StdLibTypeDescriptor.NativeObject(MathPreludeName)),
         };
 
     // NOTE: will this be available in the prelude or do we want an import for this?
@@ -38,7 +42,50 @@ public static class StandardLibraryRegistry
             [StdLibConstants.ArrayMethods.Add] = new([StdLibTypeDescriptor.Unknown()], StdLibTypeDescriptor.Array()),
             [StdLibConstants.ArrayMethods.Remove] = new([StdLibTypeDescriptor.Unknown()], StdLibTypeDescriptor.Boolean()),
             [StdLibConstants.ArrayMethods.Length] = new([], StdLibTypeDescriptor.Int()),
-            [StdLibConstants.ArrayMethods.Contains] = new([StdLibTypeDescriptor.Unknown()], StdLibTypeDescriptor.Boolean())
+            [StdLibConstants.ArrayMethods.Contains] = new([StdLibTypeDescriptor.Unknown()], StdLibTypeDescriptor.Boolean()),
+            [StdLibConstants.ArrayMethods.RemoveAt] = new([StdLibTypeDescriptor.Int()], StdLibTypeDescriptor.Unknown()),
+            [StdLibConstants.ArrayMethods.IndexOf] = new([StdLibTypeDescriptor.Unknown()], StdLibTypeDescriptor.Int()),
+            [StdLibConstants.ArrayMethods.Sort] = new([], StdLibTypeDescriptor.Array()),
+            [StdLibConstants.ArrayMethods.Reverse] = new([], StdLibTypeDescriptor.Array()),
+            [StdLibConstants.ArrayMethods.Join] = new([StdLibTypeDescriptor.String()], StdLibTypeDescriptor.String()),
+            [StdLibConstants.ArrayMethods.Sum] = new([], StdLibTypeDescriptor.Int()),
+            [StdLibConstants.ArrayMethods.Min] = new([], StdLibTypeDescriptor.Unknown()),
+            [StdLibConstants.ArrayMethods.Max] = new([], StdLibTypeDescriptor.Unknown()),
+        };
+
+    /// <summary>
+    /// Methods available on string values, e.g. <c>line.split(",")</c>.
+    /// </summary>
+    private static readonly Dictionary<string, StdLibMethodDescriptor> StringMethods
+        = new(StringComparer.Ordinal)
+        {
+            [StdLibConstants.StringMethods.Length] = new([], StdLibTypeDescriptor.Int()),
+            [StdLibConstants.StringMethods.ToInt] = new([], StdLibTypeDescriptor.Int()),
+            [StdLibConstants.StringMethods.Trim] = new([], StdLibTypeDescriptor.String()),
+            [StdLibConstants.StringMethods.Split] = new([StdLibTypeDescriptor.String()], StdLibTypeDescriptor.Array()),
+            [StdLibConstants.StringMethods.Chars] = new([], StdLibTypeDescriptor.Array()),
+            [StdLibConstants.StringMethods.IndexOf] = new([StdLibTypeDescriptor.String()], StdLibTypeDescriptor.Int()),
+            [StdLibConstants.StringMethods.Contains] = new([StdLibTypeDescriptor.String()], StdLibTypeDescriptor.Boolean()),
+            [StdLibConstants.StringMethods.Substring] = new([StdLibTypeDescriptor.Int(), StdLibTypeDescriptor.Int()], StdLibTypeDescriptor.String()),
+            [StdLibConstants.StringMethods.StartsWith] = new([StdLibTypeDescriptor.String()], StdLibTypeDescriptor.Boolean()),
+            [StdLibConstants.StringMethods.EndsWith] = new([StdLibTypeDescriptor.String()], StdLibTypeDescriptor.Boolean()),
+            [StdLibConstants.StringMethods.Replace] = new([StdLibTypeDescriptor.String(), StdLibTypeDescriptor.String()], StdLibTypeDescriptor.String()),
+        };
+
+    /// <summary>
+    /// Methods available on map values created with <c>Map.create()</c>.
+    /// </summary>
+    private static readonly Dictionary<string, StdLibMethodDescriptor> MapMethods
+        = new(StringComparer.Ordinal)
+        {
+            [StdLibConstants.MapMethods.Get] = new([StdLibTypeDescriptor.Unknown()], StdLibTypeDescriptor.Unknown()),
+            [StdLibConstants.MapMethods.GetOr] = new([StdLibTypeDescriptor.Unknown(), StdLibTypeDescriptor.Unknown()], StdLibTypeDescriptor.Unknown()),
+            [StdLibConstants.MapMethods.Set] = new([StdLibTypeDescriptor.Unknown(), StdLibTypeDescriptor.Unknown()], StdLibTypeDescriptor.Map()),
+            [StdLibConstants.MapMethods.Has] = new([StdLibTypeDescriptor.Unknown()], StdLibTypeDescriptor.Boolean()),
+            [StdLibConstants.MapMethods.Remove] = new([StdLibTypeDescriptor.Unknown()], StdLibTypeDescriptor.Boolean()),
+            [StdLibConstants.MapMethods.Keys] = new([], StdLibTypeDescriptor.Array()),
+            [StdLibConstants.MapMethods.Values] = new([], StdLibTypeDescriptor.Array()),
+            [StdLibConstants.MapMethods.Length] = new([], StdLibTypeDescriptor.Int()),
         };
 
     /// <summary>
@@ -60,7 +107,21 @@ public static class StandardLibraryRegistry
                 [StdLibConstants.FilePreludeMethods.WriteLines] = new([StdLibTypeDescriptor.String(), StdLibTypeDescriptor.Array()], StdLibTypeDescriptor.Undefined()),
                 [StdLibConstants.FilePreludeMethods.Create] = new([StdLibTypeDescriptor.String()], StdLibTypeDescriptor.Undefined()),
                 [StdLibConstants.FilePreludeMethods.Delete] = new([StdLibTypeDescriptor.String()], StdLibTypeDescriptor.Undefined()),
-            }
+            },
+            [MapPreludeName] = new Dictionary<string, StdLibMethodDescriptor>(StringComparer.Ordinal)
+            {
+                [StdLibConstants.MapPreludeMethods.Create] = new([], StdLibTypeDescriptor.Map()),
+            },
+            [MathPreludeName] = new Dictionary<string, StdLibMethodDescriptor>(StringComparer.Ordinal)
+            {
+                [StdLibConstants.MathPreludeMethods.Abs] = new([StdLibTypeDescriptor.Int()], StdLibTypeDescriptor.Int()),
+                [StdLibConstants.MathPreludeMethods.Min] = new([StdLibTypeDescriptor.Int(), StdLibTypeDescriptor.Int()], StdLibTypeDescriptor.Int()),
+                [StdLibConstants.MathPreludeMethods.Max] = new([StdLibTypeDescriptor.Int(), StdLibTypeDescriptor.Int()], StdLibTypeDescriptor.Int()),
+                [StdLibConstants.MathPreludeMethods.Floor] = new([StdLibTypeDescriptor.Int()], StdLibTypeDescriptor.Int()),
+                [StdLibConstants.MathPreludeMethods.Ceil] = new([StdLibTypeDescriptor.Int()], StdLibTypeDescriptor.Int()),
+                [StdLibConstants.MathPreludeMethods.Sqrt] = new([StdLibTypeDescriptor.Int()], StdLibTypeDescriptor.Int()),
+                [StdLibConstants.MathPreludeMethods.Pow] = new([StdLibTypeDescriptor.Int(), StdLibTypeDescriptor.Int()], StdLibTypeDescriptor.Int()),
+            },
         };
 
     public static IReadOnlyCollection<PreludeGlobalDescriptor> PreludeGlobals => [.. PreludeGlobalsByName.Values];
@@ -70,6 +131,12 @@ public static class StandardLibraryRegistry
 
     public static bool TryGetArrayMethod(string methodName, out StdLibMethodDescriptor? descriptor)
         => ArrayMethods.TryGetValue(methodName, out descriptor);
+
+    public static bool TryGetStringMethod(string methodName, out StdLibMethodDescriptor? descriptor)
+        => StringMethods.TryGetValue(methodName, out descriptor);
+
+    public static bool TryGetMapMethod(string methodName, out StdLibMethodDescriptor? descriptor)
+        => MapMethods.TryGetValue(methodName, out descriptor);
 
     public static bool TryGetPreludeMethod(string preludeName, string methodName, out StdLibMethodDescriptor? descriptor)
     {

@@ -255,11 +255,35 @@ public sealed class HeapTests
     [TestMethod]
     public void MaybeCollect_RootedObject_ThrowsWhenNoSlotsCanBeFreed()
     {
-        var heap = new VmHeap(capacity: 1);
+        var heap = new VmHeap(capacity: 1, maxCapacity: 1);
         var handle = heap.InternString("hello");
 
         var exception = Assert.ThrowsExactly<HeapError>(() => heap.MaybeCollect([Value.FromHeapObject(handle)], requestSlots: 1));
 
         Assert.AreEqual("Heap out of memory: no free slots available for allocation.", exception.Message);
+    }
+
+    [TestMethod]
+    public void MaybeCollect_RootedObject_GrowsWhenBelowMaxCapacity()
+    {
+        var heap = new VmHeap(capacity: 1, maxCapacity: 4);
+        var handle = heap.InternString("hello");
+
+        heap.MaybeCollect([Value.FromHeapObject(handle)], requestSlots: 1);
+
+        Assert.AreEqual(2, heap.Capacity);
+        Assert.AreEqual("hello", heap.GetStringValue(handle));
+    }
+
+    [TestMethod]
+    public void Allocate_WhenFull_GrowsUpToMaxCapacity()
+    {
+        var heap = new VmHeap(capacity: 2, maxCapacity: 8);
+
+        for (var i = 0; i < 8; i++)
+            heap.Allocate(new HeapArrayObject([Value.FromNumber(i)]));
+
+        Assert.AreEqual(8, heap.Capacity);
+        Assert.ThrowsExactly<HeapError>(() => heap.Allocate(new HeapArrayObject([])));
     }
 }

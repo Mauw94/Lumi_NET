@@ -14,6 +14,7 @@ public enum TypeKind
     Undefined,
     Function,
     Array,
+    Map,
     Struct,
     NativeObject,
 }
