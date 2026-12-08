@@ -23,9 +23,9 @@ fix the pathological cases and most of the allocation.
 
 ## Status
 
-Steps 1–3 of the [recommended order](#recommended-order), covering findings 1–5, are implemented. Results
-are in [After steps 1–3](#after-steps-13). The tables under "How it was measured" are the baseline before
-those changes.
+Findings 1–6, 10, 12 and 15 are implemented. Results are in [After steps 1–3](#after-steps-13) and
+[After findings 6, 10, 12 and 15](#after-findings-6-10-12-and-15). The tables under "How it was measured"
+are the baseline before any of those changes. Findings 7–9, 11, 13, 14 and 16 are still open.
 
 ## How it was measured
 
@@ -334,3 +334,78 @@ machine. The machine was noisy, so treat differences under about 20 % as noise.
 The near-full-heap case is fixed: it is 7–20× faster and no longer allocates gigabytes. Day 3 no longer
 allocates, but its time barely moved. What remains is per-instruction overhead: function calls by name, `&&`
 chains, 32-byte values and the cell check on every variable read. Findings 6–12 target exactly that.
+
+## After findings 6, 10, 12 and 15
+
+What changed:
+
+- **Finding 12, `BytecodeGenerator`.** Conditions of `if` and `while` go through `EmitConditionJumpIfFalse`.
+  `&&` and `||` there compile straight into `JumpIfFalse`/`JumpIfTrue` to the branch targets, with no
+  boolean constant and no extra `Jump`. Value contexts such as `let x -> a && b` still use
+  `VisitLogicalExpression`.
+- **Finding 10.** `Execute` resolves every `CallFn` target once into an `int[]` indexed by instruction, so a
+  call no longer hashes the function name.
+- **Finding 6.**
+  - Native calls with no arguments use an empty array instead of allocating one.
+  - The receiver is no longer looked up twice.
+  - Each call site remembers the receiver kind (and prelude name) it was validated for, so the registry
+    lookup and argument-count check run once per call site. `NativeMemberDispatcher.Invoke` takes a
+    `validated` flag.
+  - The method-name `switch` still runs on every call. Removing it means resolving methods to ids at code
+    generation, which belongs with findings 8 and 11.
+- **Finding 15.** `print` appends to a `StringBuilder`, which is flushed every 8 KB and at the end of
+  `Execute`. The flush happens in a `finally`, so output printed before a runtime error still appears before
+  the error.
+- **New tests.** `OptimizationBehaviourTests` covers:
+  - truth tables and nested `&&`/`||` in `if` and `while`, compared with the value-context results;
+  - short-circuit side effects;
+  - the bytecode shape of a condition;
+  - one call site seeing different receiver kinds;
+  - output before a runtime error;
+  - 5000 lines of output.
+
+Results are medians of five runs. Each run starts a new process with one workload and the default JIT
+settings, which is how `Lumi.Engine` runs a script. "Before" is the build with steps 1–3.
+
+| Workload | VM ms before | VM ms after | Change |
+| --- | ---: | ---: | ---: |
+| fib(25) calls | 9.5 | 7.3 | −23 % |
+| list.length() 1M | 107.6 | 65.8 | −39 % |
+| Math prelude 300k | 54.5 | 38.5 | −29 % |
+| map count 200k | 75.6 | 60.9 | −19 % |
+| unique strings 50k | 14.7 | 11.9 | −19 % |
+| AoC day03 (120×120 grid) | 122.4 | 105.6 | −14 % |
+| AoC day01 (puzzle input) | 2.4 | 2.1 | −12 % |
+| string index 200k | 10.1 | 16.9 | +67 % (see below) |
+
+`list.length() 1M` now allocates 0 MB instead of 22.9 MB. The arithmetic loop, `while + &&`, list reads, struct
+and GC workloads are unchanged within noise. The `while (a && b)` loop runs 4 fewer instructions per
+iteration, but its time is the same; dynamic PGO was already handling the extra jumps well.
+
+### The interpreter loop is sensitive to JIT tiering
+
+While measuring this round, the "string index 200k" workload turned out to be bimodal. The same build runs
+it in either about 10 ms or about 17 ms. Edits elsewhere in the interpreter method, even on instructions this
+workload never executes, change which mode it lands in. Bisecting showed no single change responsible. The
+bytecode is identical, and reverting any one of the changes on its own does not restore 10 ms.
+
+The cause is how .NET compiles a method with a hot loop that is called only once. The loop starts in tier-0
+code, is replaced by an optimized version through on-stack replacement (OSR), and dynamic PGO lays out the
+huge `switch` from what it sampled. Forcing full optimization up front is much worse:
+
+| Option | Effect |
+| --- | --- |
+| `[MethodImpl(MethodImplOptions.AggressiveOptimization)]` | 2–3× slower on most workloads |
+| `DOTNET_TC_QuickJitForLoops=0` | `while + &&` 2× slower |
+
+Both lose PGO, so neither is an option.
+
+Implications:
+
+- Benchmark one workload per process (`dotnet run -c Release --project Lumi.Benchmarks -- <filter>`) and
+  repeat a few times. Running all workloads in one process gives different JIT decisions.
+- Treat single-workload changes under about 20 % as unproven unless they are explained by fewer
+  instructions or fewer allocations.
+- Keep cold, bulky code out of the interpreter method, as `InvokeNativeMethod` now is. The structural fixes
+  (findings 7–9: a smaller `Value`, plain instruction operands, no cell check on variable reads) make each
+  instruction cheaper regardless of JIT layout. They are the most reliable next step.

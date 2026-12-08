@@ -1,4 +1,6 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Text;
 using Lumi.Bytecode;
 using Lumi.Bytecode.Constants;
 using Lumi.Bytecode.Instructions;
@@ -42,6 +44,17 @@ public sealed class VirtualMachine
     private readonly HeapHandle?[] _asciiCharStrings = new HeapHandle?[128];
     private readonly Dictionary<string, Value> _preludeObjects = new(StringComparer.Ordinal);
 
+    // Per-Execute lookup tables indexed by instruction position:
+    // - the entry address of each CallFn, resolved once instead of hashing the function name on every call;
+    // - for each CallMemberMethod on a native receiver, the receiver kind it was last validated for, so the
+    //   standard library registry lookup runs once per call site instead of on every call.
+    private int[] _callTargets = [];
+    private NativeCallSite[] _nativeCallSites = [];
+
+    // `print` output is collected here and written in chunks; one Console.WriteLine per value is slow on a real console.
+    private const int OutputFlushThreshold = 8 * 1024;
+    private readonly StringBuilder _output = new();
+
     private int _ip;
     private int _basePointer;
     private int _executedInstructionCount;
@@ -60,7 +73,23 @@ public sealed class VirtualMachine
         _structMethodAddresses = bytecode.StructMethodAddresses;
         _currentEnvironment = null;
         _constantValues = BuildConstantValues(constants);
+        _callTargets = ResolveCallTargets(instructions);
+        _nativeCallSites = new NativeCallSite[instructions.Count];
         _ip = _executedInstructionCount;
+
+        try
+        {
+            RunInstructions(instructions);
+        }
+        finally
+        {
+            // Also on errors, so output printed before the failure still appears ahead of the error message.
+            FlushOutput();
+        }
+    }
+
+    private void RunInstructions(List<Instruction> instructions)
+    {
         var instructionCount = instructions.Count;
 
         while (_ip < instructionCount)
@@ -339,9 +368,9 @@ public sealed class VirtualMachine
 
                 case InstructionKind.CallFn:
                     {
-                        var functionName = instruction.StringOperand!;
-                        if (!_functionAddresses.TryGetValue(functionName, out var functionAddress))
-                            throw VirtualMachineError.UndefinedFunction(functionName);
+                        var functionAddress = _callTargets[_ip];
+                        if (functionAddress < 0)
+                            throw VirtualMachineError.UndefinedFunction(instruction.StringOperand!);
 
                         EnterFunction(functionAddress, environment: null);
                         continue;
@@ -373,19 +402,9 @@ public sealed class VirtualMachine
                         var target = _stack[receiverIndex];
                         var heapObject = _heap.Get<HeapObject>(target.GetRequiredHeapHandle());
 
-                        if (heapObject is HeapArrayObject or HeapStringObject or HeapMapObject)
+                        if (heapObject is HeapArrayObject or HeapStringObject or HeapMapObject or HeapNativeObject)
                         {
-                            var args = new Value[argumentCount];
-                            for (int i = argumentCount - 1; i >= 0; i--)
-                            {
-                                args[i] = _stack[--_stackTop];
-                            }
-
-                            target = _stack[--_stackTop];
-                            var heapHandle = target.GetRequiredHeapHandle();
-                            heapObject = _heap.Get<HeapObject>(heapHandle);
-
-                            _stack[_stackTop++] = NativeMemberDispatcher.Invoke(_heap, target, methodName, args);
+                            InvokeNativeMethod(target, heapObject, methodName, argumentCount);
                             break;
                         }
 
@@ -400,22 +419,6 @@ public sealed class VirtualMachine
 
                             EnterFunction(methodAddress, environment: null);
                             continue;
-                        }
-
-                        if (heapObject is HeapNativeObject)
-                        {
-                            var args = new Value[argumentCount];
-
-                            for (int i = argumentCount - 1; i >= 0; i--)
-                            {
-                                args[i] = _stack[--_stackTop];
-                            }
-
-                            target = _stack[--_stackTop];
-                            heapObject = _heap.Get<HeapObject>(target.GetRequiredHeapHandle()); // heapobject ValueKind is number?
-
-                            _stack[_stackTop++] = NativeMemberDispatcher.Invoke(_heap, target, methodName, args);
-                            break;
                         }
 
                         throw VirtualMachineError.MethodTargetNotSupported(methodName, target.Kind);
@@ -469,7 +472,9 @@ public sealed class VirtualMachine
                 case InstructionKind.Print:
                     {
                         var result = _stack[--_stackTop];
-                        Console.WriteLine(_heap.FormatValue(result));
+                        _output.Append(_heap.FormatValue(result)).Append(Console.Out.NewLine);
+                        if (_output.Length >= OutputFlushThreshold)
+                            FlushOutput();
                         break;
                     }
             }
@@ -824,6 +829,72 @@ public sealed class VirtualMachine
         EnsureHeapSpace(additionalRoots);
 
         return Value.FromHeapObject(_heap.Allocate(heapObject));
+    }
+
+    /// <summary>
+    /// Calls a standard library method on a list, string, map or prelude object. The arguments and the receiver
+    /// are popped from the stack and the result is pushed.
+    /// Kept out of the interpreter loop on purpose: extra locals in that one large method make the JIT
+    /// optimize every instruction worse.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void InvokeNativeMethod(Value target, HeapObject heapObject, string methodName, int argumentCount)
+    {
+        var args = argumentCount == 0 ? [] : new Value[argumentCount];
+        for (var i = argumentCount - 1; i >= 0; i--)
+        {
+            args[i] = _stack[--_stackTop];
+        }
+
+        _stackTop--; // the receiver, already resolved by the caller
+
+        var callSite = NativeCallSite.For(heapObject);
+        var validated = _nativeCallSites[_ip] == callSite;
+
+        _stack[_stackTop++] = NativeMemberDispatcher.Invoke(_heap, target, heapObject, methodName, args, validated);
+        _nativeCallSites[_ip] = callSite;
+    }
+
+    /// <summary>
+    /// Writes buffered <c>print</c> output to <see cref="Console.Out"/>.
+    /// </summary>
+    private void FlushOutput()
+    {
+        if (_output.Length == 0)
+            return;
+
+        Console.Out.Write(_output.ToString());
+        _output.Clear();
+    }
+
+    /// <summary>
+    /// Resolves the entry address of every <c>CallFn</c> once per <see cref="Execute"/>.
+    /// Unknown functions get -1 and still raise <see cref="VirtualMachineError.UndefinedFunction"/> when called.
+    /// </summary>
+    private int[] ResolveCallTargets(List<Instruction> instructions)
+    {
+        var targets = new int[instructions.Count];
+        for (var i = 0; i < instructions.Count; i++)
+        {
+            var instruction = instructions[i];
+            targets[i] = instruction.Kind == InstructionKind.CallFn
+                && instruction.StringOperand is { } name
+                && _functionAddresses.TryGetValue(name, out var address)
+                ? address
+                : -1;
+        }
+
+        return targets;
+    }
+
+    /// <summary>
+    /// The kind of native receiver a <c>CallMemberMethod</c> call site was validated for.
+    /// Prelude objects also carry their name, because <c>Math.abs</c> and <c>File.abs</c> validate differently.
+    /// </summary>
+    private readonly record struct NativeCallSite(ValueKind Kind, string? PreludeName, bool IsValid)
+    {
+        public static NativeCallSite For(HeapObject receiver)
+            => new(receiver.Kind, (receiver as HeapNativeObject)?.NativeObjectName, IsValid: true);
     }
 
     /// <summary>

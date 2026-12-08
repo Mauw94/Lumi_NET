@@ -9,27 +9,39 @@ namespace Lumi.VM;
 internal static class NativeMemberDispatcher
 {
     public static Value Invoke(HeapManager heap, Value receiverValue, string methodName, IReadOnlyList<Value> args)
+        => Invoke(heap, receiverValue, heap.Get<HeapObject>(receiverValue.GetRequiredHeapHandle()), methodName, args, validated: false);
+
+    /// <summary>
+    /// Invokes <paramref name="methodName"/> on an already-resolved receiver object.
+    /// </summary>
+    /// <param name="validated">
+    /// True when this call site already passed the method-name and argument-count check for this kind of receiver,
+    /// so the standard library registry lookup can be skipped.
+    /// </param>
+    public static Value Invoke(HeapManager heap, Value receiverValue, HeapObject target, string methodName, IReadOnlyList<Value> args, bool validated)
     {
-        var target = heap.Get<HeapObject>(receiverValue.GetRequiredHeapHandle());
         return target.Kind switch
         {
-            ValueKind.Array => InvokeArrayMethod(heap, (HeapArrayObject)target, receiverValue, methodName, args),
-            ValueKind.String => InvokeStringMethod(heap, (HeapStringObject)target, methodName, args),
-            ValueKind.Map => InvokeMapMethod(heap, (HeapMapObject)target, receiverValue, methodName, args),
-            ValueKind.NativeObject => InvokePreludeMethod(heap, (HeapNativeObject)target, methodName, args),
+            ValueKind.Array => InvokeArrayMethod(heap, (HeapArrayObject)target, receiverValue, methodName, args, validated),
+            ValueKind.String => InvokeStringMethod(heap, (HeapStringObject)target, methodName, args, validated),
+            ValueKind.Map => InvokeMapMethod(heap, (HeapMapObject)target, receiverValue, methodName, args, validated),
+            ValueKind.NativeObject => InvokePreludeMethod(heap, (HeapNativeObject)target, methodName, args, validated),
             _ => throw VirtualMachineError.MethodTargetNotSupported(methodName, target.Kind)
         };
     }
 
-    private static Value InvokeArrayMethod(HeapManager heap, HeapArrayObject target, Value receiverValue, string methodName, IReadOnlyList<Value> args)
+    private static Value InvokeArrayMethod(HeapManager heap, HeapArrayObject target, Value receiverValue, string methodName, IReadOnlyList<Value> args, bool validated)
     {
         if (target.Elements is null)
             throw VirtualMachineError.ListMethodTargetNotArray(target.Kind);
 
-        if (!StandardLibraryRegistry.TryGetArrayMethod(methodName, out var descriptor))
-            throw VirtualMachineError.UnknownListMethod(methodName);
+        if (!validated)
+        {
+            if (!StandardLibraryRegistry.TryGetArrayMethod(methodName, out var descriptor))
+                throw VirtualMachineError.UnknownListMethod(methodName);
 
-        ValidateArgumentCount(methodName, descriptor!.ParameterTypes.Count, args.Count);
+            ValidateArgumentCount(methodName, descriptor!.ParameterTypes.Count, args.Count);
+        }
 
         var elements = target.Elements;
 
@@ -126,12 +138,15 @@ internal static class NativeMemberDispatcher
         return a.Kind.CompareTo(b.Kind);
     }
 
-    private static Value InvokeStringMethod(HeapManager heap, HeapStringObject target, string methodName, IReadOnlyList<Value> args)
+    private static Value InvokeStringMethod(HeapManager heap, HeapStringObject target, string methodName, IReadOnlyList<Value> args, bool validated)
     {
-        if (!StandardLibraryRegistry.TryGetStringMethod(methodName, out var descriptor))
-            throw VirtualMachineError.UnknownStringMethod(methodName);
+        if (!validated)
+        {
+            if (!StandardLibraryRegistry.TryGetStringMethod(methodName, out var descriptor))
+                throw VirtualMachineError.UnknownStringMethod(methodName);
 
-        ValidateArgumentCount(methodName, descriptor!.ParameterTypes.Count, args.Count);
+            ValidateArgumentCount(methodName, descriptor!.ParameterTypes.Count, args.Count);
+        }
 
         var text = target.Value;
 
@@ -187,12 +202,15 @@ internal static class NativeMemberDispatcher
         return NewString(heap, text[start..end]);
     }
 
-    private static Value InvokeMapMethod(HeapManager heap, HeapMapObject target, Value receiverValue, string methodName, IReadOnlyList<Value> args)
+    private static Value InvokeMapMethod(HeapManager heap, HeapMapObject target, Value receiverValue, string methodName, IReadOnlyList<Value> args, bool validated)
     {
-        if (!StandardLibraryRegistry.TryGetMapMethod(methodName, out var descriptor))
-            throw VirtualMachineError.UnknownMapMethod(methodName);
+        if (!validated)
+        {
+            if (!StandardLibraryRegistry.TryGetMapMethod(methodName, out var descriptor))
+                throw VirtualMachineError.UnknownMapMethod(methodName);
 
-        ValidateArgumentCount(methodName, descriptor!.ParameterTypes.Count, args.Count);
+            ValidateArgumentCount(methodName, descriptor!.ParameterTypes.Count, args.Count);
+        }
 
         switch (methodName)
         {
@@ -254,14 +272,17 @@ internal static class NativeMemberDispatcher
     private static Value NewArray(HeapManager heap, IEnumerable<Value> values)
         => Value.FromHeapObject(heap.Allocate(new HeapArrayObject([.. values])));
 
-    private static Value InvokePreludeMethod(HeapManager heap, HeapNativeObject target, string methodName, IReadOnlyList<Value> args)
+    private static Value InvokePreludeMethod(HeapManager heap, HeapNativeObject target, string methodName, IReadOnlyList<Value> args, bool validated)
     {
         var preludeName = target.NativeObjectName ?? throw VirtualMachineError.UnknownPreludeGlobal("<unknown>");
 
-        if (!StandardLibraryRegistry.TryGetPreludeMethod(preludeName, methodName, out var descriptor))
-            throw VirtualMachineError.UnknownPreludeMethod(preludeName, methodName);
+        if (!validated)
+        {
+            if (!StandardLibraryRegistry.TryGetPreludeMethod(preludeName, methodName, out var descriptor))
+                throw VirtualMachineError.UnknownPreludeMethod(preludeName, methodName);
 
-        ValidateArgumentCount(methodName, descriptor!.ParameterTypes.Count, args.Count);
+            ValidateArgumentCount(methodName, descriptor!.ParameterTypes.Count, args.Count);
+        }
 
         return preludeName switch
         {
