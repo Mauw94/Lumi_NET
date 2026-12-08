@@ -23,9 +23,15 @@ fix the pathological cases and most of the allocation.
 
 ## Status
 
-Findings 1–6, 10, 12 and 15 are implemented. Results are in [After steps 1–3](#after-steps-13) and
-[After findings 6, 10, 12 and 15](#after-findings-6-10-12-and-15). The tables under "How it was measured"
-are the baseline before any of those changes. Findings 7–9, 11, 13, 14 and 16 are still open.
+All 16 findings are addressed. Results are in three sections:
+
+- [After steps 1–3](#after-steps-13)
+- [After findings 6, 10, 12 and 15](#after-findings-6-10-12-and-15)
+- [After findings 7–9, 11, 13, 14 and 16](#after-findings-79-11-13-14-and-16)
+
+The tables under "How it was measured" are the original baseline. Finding 13 is handled with documentation,
+not a code change: building strings with `list.join("")` is now in `LANGUAGE_FEATURES.md`. What's left is in
+[Next steps](#next-steps).
 
 ## How it was measured
 
@@ -409,3 +415,77 @@ Implications:
 - Keep cold, bulky code out of the interpreter method, as `InvokeNativeMethod` now is. The structural fixes
   (findings 7–9: a smaller `Value`, plain instruction operands, no cell check on variable reads) make each
   instruction cheaper regardless of JIT layout. They are the most reliable next step.
+
+## After findings 7–9, 11, 13, 14 and 16
+
+What changed:
+
+- **Finding 8: instructions.** `Instruction` stores its integer operand as a plain `int`, with
+  `int.MinValue` meaning "none", which makes the struct 16 bytes instead of 24. `IntOperand` and
+  `GetSafeIntOperand()` still exist for tools and tests. The VM checks once per `Execute`
+  (`ValidateOperands`) that every instruction has the operands it needs, then reads `Operand` and
+  `StringOperand` unchecked. The loop reads instructions by reference from the list's backing array
+  (`CollectionsMarshal.AsSpan`).
+- **Finding 7: `Value`.** `Value` is 16 bytes: an 8-byte number, a 4-byte payload (boolean or heap handle id)
+  and a 4-byte kind. `Number` is still 0 for non-numbers, and `Bool` is false for non-booleans.
+- **Finding 9: closure cells.** Cells have their own value kind (`ValueKind.Reference`, created with
+  `Value.FromCell`). The check on every variable read and write is now a tag comparison; before, it was a heap
+  lookup whenever the variable held a list, string, map or struct.
+- **Finding 11: structs.**
+  - `HeapStructObject` stores its values in a `Value[]`, with a `string[]` layout shared by all instances of a
+    type.
+  - `LoadField`/`StoreField` cache the last layout and field index per instruction, so a repeated access is a
+    reference comparison plus an array read.
+  - `NewStruct` allocates one array instead of an argument array plus a dictionary.
+  - A `Fields` dictionary view is still available for printing and tests.
+- **Finding 14: maps.** `HeapMapObject` keeps entries in insertion order in a list plus a key → position
+  dictionary. `remove` leaves a tombstone, which makes it O(1), and the list is compacted once tombstones
+  outnumber live entries. `Set` does one hash lookup instead of two.
+- **Finding 16: small allocations.**
+  - `MakeArray` fills the new list directly instead of copying an array.
+  - `ValuesEqual` skips the heap lookups unless both values are heap objects.
+- **Finding 13: strings.** `LANGUAGE_FEATURES.md` now shows `list.join("")` for building long strings. For
+  20,000 pieces it takes 2.8 ms, against 121 ms for `s = s + x`.
+- **New tests.** `OptimizationRound2Tests` covers:
+  - one field-read instruction seeing two struct types with different field orders;
+  - missing constructor arguments and printing order;
+  - unknown fields;
+  - removing 90 of 100 map keys (which triggers compaction) while keeping order and values;
+  - a captured list variable read and replaced through its cell;
+  - booleans and numbers as distinct map keys.
+- **Benchmarks.** `Lumi.Benchmarks` has a new `map remove 20k` workload.
+
+Results are medians of five runs, one process per workload, default JIT. "Before" is `feature/optimization1`
+(commit 0634e70, with findings 1–6, 10, 12 and 15).
+
+| Workload | VM ms before | VM ms after | Change | VM alloc before | VM alloc after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| arith loop 1M | 60.6 | 38.6 | −36 % | 0.0 MB | 0.0 MB |
+| fib(25) calls | 7.5 | 5.1 | −32 % | 0.0 MB | 0.0 MB |
+| while + && 1M | 33.2 | 21.2 | −36 % | 0.0 MB | 0.0 MB |
+| list read 200k | 14.4 | 11.1 | −23 % | 0.1 MB | 0.1 MB |
+| list.length() 1M | 96.5 | 80.9 | −16 % | 0.0 MB | 0.0 MB |
+| string index 200k | 16.9 | 14.7 | −13 % | 0.0 MB | 0.0 MB |
+| string concat 20k | 106.5 | 104.6 | −2 % | 383.0 MB | 383.0 MB |
+| unique strings 50k | 14.3 | 11.8 | −17 % | 18.7 MB | 15.9 MB |
+| map remove 20k | 42.5 | 5.6 | −87 % | 8.1 MB | 5.7 MB |
+| map count 200k | 60.9 | 44.1 | −28 % | 17.1 MB | 10.9 MB |
+| struct fields 300k | 46.7 | 9.2 | −80 % | 0.0 MB | 0.0 MB |
+| struct alloc 100k | 17.7 | 14.6 | −18 % | 39.8 MB | 10.0 MB |
+| closure calls 200k | 45.2 | 38.0 | −16 % | 0.0 MB | 0.0 MB |
+| Math prelude 300k | 50.1 | 44.7 | −11 % | 16.0 MB | 11.4 MB |
+| GC: 2040 live, 100k allocs | 24.7 | 20.4 | −17 % | 37.8 MB | 8.8 MB |
+| AoC day03 (120×120 grid) | 108.5 | 89.4 | −18 % | 0.1 MB | 0.1 MB |
+| AoC day01 (puzzle input) | 2.3 | 2.0 | −13 % | 0.7 MB | 0.5 MB |
+
+Every workload is faster or unchanged. The string-index workload, which was bimodal after the previous
+round, now lands at 10–15 ms; the instruction-level changes made the loop less dependent on JIT layout.
+
+## Next steps
+
+- **Method names in native calls.** These are still matched with a string `switch` on each call. Resolving
+  each method to an id or delegate at code generation (or caching it per call site, like `NativeCallSite`)
+  would remove the last name lookups from the hot path.
+- **Superinstructions.** For example `LoadVar`+`PushConst`+`Add`+`StoreVar` → `IncrementVar`, or fused
+  compare-and-jump. These cut dispatch count, which is now the main cost of tight loops.
+- **A string builder type or `+=` optimization**, if string building turns out to be common in puzzles.

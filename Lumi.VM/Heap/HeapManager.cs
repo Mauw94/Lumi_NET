@@ -1,4 +1,4 @@
-﻿namespace Lumi.VM.Heap;
+namespace Lumi.VM.Heap;
 
 /// <summary>
 /// Represents the heap of the virtual machine, which manages all heap-allocated objects.
@@ -231,7 +231,7 @@ internal sealed class HeapManager
         {
             HeapArrayObject array => "[" + string.Join(", ", array.Elements.Select(v => FormatValue(v, depth + 1))) + "]",
             HeapMapObject map => "{" + string.Join(", ", map.Entries.Select(e => $"{FormatValue(e.Key, depth + 1)}: {FormatValue(e.Value, depth + 1)}")) + "}",
-            HeapStructObject structObject => "{" + string.Join(", ", (structObject.Fields ?? []).Select(kv => $"{kv.Key}: {FormatValue(kv.Value, depth + 1)}")) + "}",
+            HeapStructObject structObject => "{" + string.Join(", ", structObject.FieldNames.Select((name, i) => $"{name}: {FormatValue(structObject.Values[i], depth + 1)}")) + "}",
             HeapCellObject cell => FormatValue(cell.Value, depth + 1),
             _ => obj.PrintValue(),
         };

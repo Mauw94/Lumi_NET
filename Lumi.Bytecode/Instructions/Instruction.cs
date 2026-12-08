@@ -8,40 +8,58 @@
 // NOTE: readonly struct are stored inline in arrays and avoid per-instance heap allocations, but they are copied by value when accessed.
 public readonly struct Instruction
 {
+    /// <summary>
+    /// Stored in <see cref="Operand"/> when the instruction has no integer operand.
+    /// Using a sentinel instead of <c>int?</c> keeps the struct at 16 bytes and makes reading the operand a plain field load.
+    /// </summary>
+    public const int NoOperand = int.MinValue;
+
     public InstructionKind Kind { get; }
-    public int? IntOperand { get; }
+
+    /// <summary>
+    /// The integer operand, or <see cref="NoOperand"/>. The VM reads this directly in its hot loop;
+    /// it checks once per execution that every instruction that needs an operand has one.
+    /// </summary>
+    public int Operand { get; }
+
     public string? StringOperand { get; }
+
+    public int? IntOperand => HasIntOperand ? Operand : null;
+
+    public bool HasIntOperand => Operand != NoOperand;
 
     public Instruction(InstructionKind kind)
     {
         Kind = kind;
+        Operand = NoOperand;
     }
 
     public Instruction(InstructionKind kind, int intOperand)
     {
         Kind = kind;
-        IntOperand = intOperand;
+        Operand = intOperand;
     }
 
     public Instruction(InstructionKind kind, string stringOperand)
     {
         Kind = kind;
+        Operand = NoOperand;
         StringOperand = stringOperand;
     }
 
     public Instruction(InstructionKind kind, int intOperand, string stringOperand)
     {
         Kind = kind;
-        IntOperand = intOperand;
+        Operand = intOperand;
         StringOperand = stringOperand;
     }
 
     public int GetSafeIntOperand()
     {
-        if (!IntOperand.HasValue)
+        if (!HasIntOperand)
             throw BytecodeError.InstructionKindNoIntegerOperand(Kind);
 
-        return IntOperand.Value;
+        return Operand;
     }
 
     public string GetSafeStringOperand()
@@ -54,10 +72,10 @@ public readonly struct Instruction
 
     public override string ToString()
     {
-        if (IntOperand.HasValue && StringOperand is not null)
-            return $"{Kind} {IntOperand.Value} \"{StringOperand}\"";
+        if (HasIntOperand && StringOperand is not null)
+            return $"{Kind} {Operand} \"{StringOperand}\"";
 
-        return IntOperand.HasValue ? $"{Kind} {IntOperand.Value}" : (StringOperand != null ? $"{Kind} \"{StringOperand}\"" : Kind.ToString());
+        return HasIntOperand ? $"{Kind} {Operand}" : (StringOperand != null ? $"{Kind} \"{StringOperand}\"" : Kind.ToString());
     }
 
     public static Instruction StoreVar(Label label) => new(InstructionKind.StoreVar, label.Id);
