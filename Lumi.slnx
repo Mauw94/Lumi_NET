@@ -3,6 +3,9 @@
     <Project Path="Lumi.AST.Tests/Lumi.AST.Tests.csproj" Id="d0110146-a007-4e73-8281-af1fa0a4b947" />
     <Project Path="Lumi.AST/Lumi.AST.csproj" />
   </Folder>
+  <Folder Name="/Benchmarks/">
+    <Project Path="Lumi.Benchmarks/Lumi.Benchmarks.csproj" />
+  </Folder>
   <Folder Name="/Bytecode/">
     <Project Path="Lumi.Bytecode.Tests/Lumi.Bytecode.Tests.csproj" Id="1bb266de-4633-4ce5-8d36-74c217763059" />
     <Project Path="Lumi.Bytecode/Lumi.Bytecode.csproj" />
@@ -11,6 +14,7 @@
     <File Path="Docs/README.md" />
     <File Path="CLOSURES.md" />
     <File Path="Docs/LANGUAGE_FEATURES.md" />
+    <File Path="Docs/PERFORMANCE_ANALYSIS.md" />
   </Folder>
    <Folder Name="/Engine/">
      <Project Path="Lumi.Engine.Tests/Lumi.Engine.Tests.csproj" Id="a73834e7-2885-4baf-ab46-ebdcf7f6261b" />
