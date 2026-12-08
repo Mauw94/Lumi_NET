@@ -93,6 +93,19 @@ print Math.abs(-3);
 
 See `Examples/aoc2026/` for complete Advent of Code solutions.
 
+#### Building long strings
+
+Strings are immutable. `s = s + x` in a loop copies the whole string on every iteration, so the total work
+grows with the square of the length. For long output, collect the pieces in a list and join them once:
+
+```lumi
+let parts -> [];
+for i in 0 to 9999 {
+    parts.add("x");
+}
+let s -> parts.join("");   // one copy at the end instead of 10,000
+```
+
 ### Standard-library file I/O
 
 ```lumi

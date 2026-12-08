@@ -354,6 +354,61 @@ public sealed class BytecodeGenerator
         PatchLabel(endLabel);
     }
 
+    /// <summary>
+    /// Emits a condition that jumps to <paramref name="falseLabel"/> when it is false and falls through when true.
+    /// <c>&amp;&amp;</c> and <c>||</c> compile straight into jumps here, without materialising a boolean,
+    /// so loop and <c>if</c> tests with several clauses avoid the extra constant push and jumps of
+    /// <see cref="VisitLogicalExpression"/>.
+    /// </summary>
+    private void EmitConditionJumpIfFalse(Node condition, Label falseLabel)
+    {
+        if (condition is LogicalExpression { Operator: "&&" } andExpression)
+        {
+            EmitConditionJumpIfFalse(andExpression.Left, falseLabel);
+            EmitConditionJumpIfFalse(andExpression.Right, falseLabel);
+            return;
+        }
+
+        if (condition is LogicalExpression { Operator: "||" } orExpression)
+        {
+            var trueLabel = NewLabel();
+            EmitConditionJumpIfTrue(orExpression.Left, trueLabel);
+            EmitConditionJumpIfFalse(orExpression.Right, falseLabel);
+            PatchLabel(trueLabel);
+            return;
+        }
+
+        Visit(condition);
+        EmitJumpIfFalse(falseLabel);
+    }
+
+    /// <summary>
+    /// Emits a condition that jumps to <paramref name="trueLabel"/> when it is true and falls through when false.
+    /// </summary>
+    private void EmitConditionJumpIfTrue(Node condition, Label trueLabel)
+    {
+        if (condition is LogicalExpression { Operator: "||" } orExpression)
+        {
+            EmitConditionJumpIfTrue(orExpression.Left, trueLabel);
+            EmitConditionJumpIfTrue(orExpression.Right, trueLabel);
+            return;
+        }
+
+        if (condition is LogicalExpression { Operator: "&&" } andExpression)
+        {
+            var falseLabel = NewLabel();
+            EmitConditionJumpIfFalse(andExpression.Left, falseLabel);
+            EmitConditionJumpIfTrue(andExpression.Right, trueLabel);
+            PatchLabel(falseLabel);
+            return;
+        }
+
+        Visit(condition);
+        _unpatchedJumps.TryAdd(trueLabel, []);
+        _unpatchedJumps[trueLabel].Add(_instructions.Count);
+        Emit(new Instruction(InstructionKind.JumpIfTrue, 0));
+    }
+
     /// <summary>Allocates a fresh jump label whose target will be resolved later via <see cref="PatchLabel"/>.</summary>
     private Label NewLabel() => new(_nextLabelId++);
 
@@ -469,11 +524,9 @@ public sealed class BytecodeGenerator
     {
         _locals.EnterScope();
 
-        // Evaluate the condition — leaves a bool on the stack.
-        Visit(ifStatement.Expr);
-
+        // Jump past the then-branch if the condition is false.
         var elseLabel = NewLabel();
-        EmitJumpIfFalse(elseLabel);   // jump past the then-branch if condition is false
+        EmitConditionJumpIfFalse(ifStatement.Expr, elseLabel);
 
         Visit(ifStatement.Stmt);      // then-branch
 
@@ -505,8 +558,7 @@ public sealed class BytecodeGenerator
             throw BytecodeError.WhileStatementMissingCondition();
         }
 
-        Visit(whileStatement.Condition);
-        EmitJumpIfFalse(endLabel);
+        EmitConditionJumpIfFalse(whileStatement.Condition, endLabel);
 
         var continueLabel = NewLabel();
         _loops.Push(new LoopContext(endLabel, continueLabel));

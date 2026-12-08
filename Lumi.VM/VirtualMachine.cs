@@ -1,4 +1,7 @@
-﻿using Lumi.Bytecode;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
+using Lumi.Bytecode;
 using Lumi.Bytecode.Constants;
 using Lumi.Bytecode.Instructions;
 using Lumi.VM.Heap;
@@ -33,6 +36,29 @@ public sealed class VirtualMachine
     private IReadOnlyDictionary<string, IReadOnlyList<string>> _structDefinitions = new Dictionary<string, IReadOnlyList<string>>();
     private IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> _structMethodAddresses = new Dictionary<string, IReadOnlyDictionary<string, int>>();
     private Value? _currentEnvironment;
+
+    // Values that stay alive for the whole run and are GC roots: the constant pool converted once per Execute
+    // (string constants interned once instead of on every push), one-character ASCII strings produced by
+    // string indexing, and the stateless prelude objects (File, Map, Math).
+    private Value[] _constantValues = [];
+    private readonly HeapHandle?[] _asciiCharStrings = new HeapHandle?[128];
+    private readonly Dictionary<string, Value> _preludeObjects = new(StringComparer.Ordinal);
+
+    // Per-Execute lookup tables indexed by instruction position:
+    // - the entry address of each CallFn, resolved once instead of hashing the function name on every call;
+    // - for each CallMemberMethod on a native receiver, the receiver kind it was last validated for, so the
+    //   standard library registry lookup runs once per call site instead of on every call.
+    private int[] _callTargets = [];
+    private NativeCallSite[] _nativeCallSites = [];
+    private FieldCacheEntry[] _fieldCache = [];
+
+    // One shared field-name array per struct type (see GetStructLayout), with the definition it was built from.
+    private readonly Dictionary<string, (IReadOnlyList<string> Definition, string[] Layout)> _structLayouts = new(StringComparer.Ordinal);
+
+    // `print` output is collected here and written in chunks; one Console.WriteLine per value is slow on a real console.
+    private const int OutputFlushThreshold = 8 * 1024;
+    private readonly StringBuilder _output = new();
+
     private int _ip;
     private int _basePointer;
     private int _executedInstructionCount;
@@ -50,16 +76,36 @@ public sealed class VirtualMachine
         _structDefinitions = bytecode.StructDefinitions;
         _structMethodAddresses = bytecode.StructMethodAddresses;
         _currentEnvironment = null;
+        _constantValues = BuildConstantValues(constants);
+        ValidateOperands(instructions);
+        _callTargets = ResolveCallTargets(instructions);
+        _nativeCallSites = new NativeCallSite[instructions.Count];
+        _fieldCache = new FieldCacheEntry[instructions.Count];
         _ip = _executedInstructionCount;
-        var instructionCount = instructions.Count;
 
-        while (_ip < instructionCount)
+        try
         {
-            var instruction = instructions[_ip];
+            RunInstructions(instructions);
+        }
+        finally
+        {
+            // Also on errors, so output printed before the failure still appears ahead of the error message.
+            FlushOutput();
+        }
+    }
+
+    private void RunInstructions(List<Instruction> instructions)
+    {
+        // Read instructions by reference from the list's backing array: no bounds-checked indexer call and no 16-byte copy.
+        var code = CollectionsMarshal.AsSpan(instructions);
+
+        while (_ip < code.Length)
+        {
+            ref readonly var instruction = ref code[_ip];
             switch (instruction.Kind)
             {
                 case InstructionKind.PushConst:
-                    _stack[_stackTop++] = ConstantToValue(constants[instruction.IntOperand.GetValueOrDefault()]);
+                    _stack[_stackTop++] = _constantValues[instruction.Operand];
                     break;
 
                 case InstructionKind.Add:
@@ -69,7 +115,7 @@ public sealed class VirtualMachine
 
                         if (TryGetStringValue(a, out _) || TryGetStringValue(b, out _))
                         {
-                            _heap.MaybeCollect(Roots([a, b]));
+                            EnsureHeapSpace([a, b]);
                             var handle = _heap.InternString(StringifyForConcatenation(a) + StringifyForConcatenation(b));
                             _stack[_stackTop++] = Value.FromHeapObject(handle);
                             break;
@@ -112,98 +158,45 @@ public sealed class VirtualMachine
 
                 case InstructionKind.StoreVar:
                     {
-                        var slot = _basePointer + instruction.IntOperand.GetValueOrDefault();
+                        var slot = _basePointer + instruction.Operand;
                         WriteVariableSlot(slot, _stack[--_stackTop]);
                         break;
                     }
 
                 case InstructionKind.LoadPreludeGlobal:
                     {
-                        AllocateHeapObject(new HeapNativeObject(instruction.GetSafeStringOperand(), []));
+                        _stack[_stackTop++] = GetPreludeObject(instruction.StringOperand!);
                         break;
                     }
 
                 case InstructionKind.NewStruct:
                     {
-                        var structName = instruction.GetSafeStringOperand();
-                        var argumentCount = instruction.GetSafeIntOperand();
-
-                        if (!_structDefinitions.TryGetValue(structName, out var fields))
-                            throw VirtualMachineError.UndefinedStruct(structName);
-
-                        if (argumentCount > fields.Count)
-                            throw VirtualMachineError.StructConstructorArgumentCountMismatch(structName, fields.Count, argumentCount);
-
-                        var args = new Value[argumentCount];
-                        for (int i = argumentCount - 1; i >= 0; i--)
-                        {
-                            args[i] = _stack[--_stackTop];
-                        }
-
-                        var values = new Dictionary<string, Value>(StringComparer.Ordinal);
-                        for (int i = 0; i < fields.Count; i++)
-                        {
-                            values[fields[i]] = i < args.Length ? args[i] : Value.Undefined();
-                        }
-
-                        AllocateHeapObject(new HeapStructObject(structName, values), values.Values);
+                        NewStructInstance(instruction.StringOperand!, instruction.Operand);
                         break;
                     }
 
                 case InstructionKind.LoadField:
                     {
-                        var fieldName = instruction.GetSafeStringOperand();
-                        var target = _stack[--_stackTop];
-
-                        if (!target.IsHeapAllocated())
-                            throw VirtualMachineError.FieldAccessTargetNotStruct(target.Kind);
-
-                        var heapObject = _heap.Get<HeapObject>(target.GetRequiredHeapHandle());
-
-                        if (heapObject is not HeapStructObject structObject || structObject.Fields is null)
-                            throw VirtualMachineError.FieldAccessTargetNotStruct(heapObject.Kind);
-
-                        if (!structObject.Fields.TryGetValue(fieldName, out var fieldValue))
-                            throw VirtualMachineError.UnknownStructField(fieldName);
-
-                        _stack[_stackTop++] = fieldValue;
+                        var structObject = GetFieldTarget(_stack[--_stackTop]);
+                        _stack[_stackTop++] = structObject.Values[GetFieldIndex(structObject, instruction.StringOperand!)];
                         break;
                     }
 
                 case InstructionKind.StoreField:
                     {
-                        var fieldName = instruction.GetSafeStringOperand();
                         var fieldValue = _stack[--_stackTop];
-                        var target = _stack[--_stackTop];
-
-                        if (!target.IsHeapAllocated())
-                            throw VirtualMachineError.FieldAccessTargetNotStruct(target.Kind);
-
-                        var heapObject = _heap.Get<HeapObject>(target.GetRequiredHeapHandle());
-
-                        if (heapObject is not HeapStructObject structObject || structObject.Fields is null)
-                            throw VirtualMachineError.FieldAccessTargetNotStruct(heapObject.Kind);
-
-                        if (!structObject.Fields.ContainsKey(fieldName))
-                            throw VirtualMachineError.UnknownStructField(fieldName);
-
-                        structObject.Fields[fieldName] = fieldValue;
+                        var structObject = GetFieldTarget(_stack[--_stackTop]);
+                        structObject.Values[GetFieldIndex(structObject, instruction.StringOperand!)] = fieldValue;
                         break;
                     }
 
                 case InstructionKind.MakeArray:
                     {
-                        var count = instruction.GetSafeIntOperand();
+                        var count = instruction.Operand;
                         if (count < 0)
                             throw VirtualMachineError.InvalidArrayElementCount(count);
 
-                        var values = new Value[count];
-                        for (int i = count - 1; i >= 0; i--)
-                        {
-                            values[i] = _stack[--_stackTop];
-                        }
-
-                        AllocateHeapObject(new HeapArrayObject([.. values]), values);
+                        MakeArrayFromStack(count);
                         break;
                     }
 
@@ -226,28 +219,28 @@ public sealed class VirtualMachine
 
                 case InstructionKind.LoadVar:
                     {
-                        var slot = _basePointer + instruction.GetSafeIntOperand();
+                        var slot = _basePointer + instruction.Operand;
                         _stack[_stackTop++] = ReadVariableSlot(slot);
                         break;
                     }
 
                 case InstructionKind.LoadGlobal:
-                    _stack[_stackTop++] = ReadVariableSlot(instruction.GetSafeIntOperand());
+                    _stack[_stackTop++] = ReadVariableSlot(instruction.Operand);
                     break;
 
                 case InstructionKind.StoreGlobal:
-                    WriteVariableSlot(instruction.GetSafeIntOperand(), _stack[--_stackTop]);
+                    WriteVariableSlot(instruction.Operand, _stack[--_stackTop]);
                     break;
 
                 case InstructionKind.LoadCapture:
                     {
-                        _stack[_stackTop++] = ReadCapture(instruction.GetSafeIntOperand());
+                        _stack[_stackTop++] = ReadCapture(instruction.Operand);
                         break;
                     }
 
                 case InstructionKind.StoreCapture:
                     {
-                        WriteCapture(instruction.GetSafeIntOperand(), _stack[--_stackTop]);
+                        WriteCapture(instruction.Operand, _stack[--_stackTop]);
                         break;
                     }
 
@@ -308,13 +301,13 @@ public sealed class VirtualMachine
                     break;
 
                 case InstructionKind.Jump:
-                    _ip = instruction.GetSafeIntOperand();
+                    _ip = instruction.Operand;
                     continue;
 
                 case InstructionKind.JumpIfFalse:
                     if (!_stack[--_stackTop].Bool)
                     {
-                        _ip = instruction.GetSafeIntOperand();
+                        _ip = instruction.Operand;
                         continue;
                     }
                     break;
@@ -322,16 +315,16 @@ public sealed class VirtualMachine
                 case InstructionKind.JumpIfTrue:
                     if (_stack[--_stackTop].Bool)
                     {
-                        _ip = instruction.GetSafeIntOperand();
+                        _ip = instruction.Operand;
                         continue;
                     }
                     break;
 
                 case InstructionKind.CallFn:
                     {
-                        var functionName = instruction.StringOperand!;
-                        if (!_functionAddresses.TryGetValue(functionName, out var functionAddress))
-                            throw VirtualMachineError.UndefinedFunction(functionName);
+                        var functionAddress = _callTargets[_ip];
+                        if (functionAddress < 0)
+                            throw VirtualMachineError.UndefinedFunction(instruction.StringOperand!);
 
                         EnterFunction(functionAddress, environment: null);
                         continue;
@@ -339,7 +332,7 @@ public sealed class VirtualMachine
 
                 case InstructionKind.CallValue:
                     {
-                        var argumentCount = instruction.GetSafeIntOperand();
+                        var argumentCount = instruction.Operand;
                         var calleeIndex = _stackTop - argumentCount - 1;
                         var callee = _stack[calleeIndex];
 
@@ -357,25 +350,15 @@ public sealed class VirtualMachine
 
                 case InstructionKind.CallMemberMethod:
                     {
-                        var methodName = instruction.GetSafeStringOperand();
-                        var argumentCount = instruction.GetSafeIntOperand();
+                        var methodName = instruction.StringOperand!;
+                        var argumentCount = instruction.Operand;
                         var receiverIndex = _stackTop - argumentCount - 1;
                         var target = _stack[receiverIndex];
                         var heapObject = _heap.Get<HeapObject>(target.GetRequiredHeapHandle());
 
-                        if (heapObject is HeapArrayObject or HeapStringObject or HeapMapObject)
+                        if (heapObject is HeapArrayObject or HeapStringObject or HeapMapObject or HeapNativeObject)
                         {
-                            var args = new Value[argumentCount];
-                            for (int i = argumentCount - 1; i >= 0; i--)
-                            {
-                                args[i] = _stack[--_stackTop];
-                            }
-
-                            target = _stack[--_stackTop];
-                            var heapHandle = target.GetRequiredHeapHandle();
-                            heapObject = _heap.Get<HeapObject>(heapHandle);
-
-                            _stack[_stackTop++] = NativeMemberDispatcher.Invoke(_heap, target, methodName, args);
+                            InvokeNativeMethod(target, heapObject, methodName, argumentCount);
                             break;
                         }
 
@@ -390,22 +373,6 @@ public sealed class VirtualMachine
 
                             EnterFunction(methodAddress, environment: null);
                             continue;
-                        }
-
-                        if (heapObject is HeapNativeObject)
-                        {
-                            var args = new Value[argumentCount];
-
-                            for (int i = argumentCount - 1; i >= 0; i--)
-                            {
-                                args[i] = _stack[--_stackTop];
-                            }
-
-                            target = _stack[--_stackTop];
-                            heapObject = _heap.Get<HeapObject>(target.GetRequiredHeapHandle()); // heapobject ValueKind is number?
-
-                            _stack[_stackTop++] = NativeMemberDispatcher.Invoke(_heap, target, methodName, args);
-                            break;
                         }
 
                         throw VirtualMachineError.MethodTargetNotSupported(methodName, target.Kind);
@@ -430,7 +397,7 @@ public sealed class VirtualMachine
 
                 case InstructionKind.MakeClosure:
                     {
-                        var functionId = instruction.GetSafeIntOperand();
+                        var functionId = instruction.Operand;
                         if (!_functionDescriptors.TryGetValue(functionId, out var descriptor))
                             throw VirtualMachineError.UndefinedFunctionDescriptor(functionId);
 
@@ -445,8 +412,9 @@ public sealed class VirtualMachine
                             });
                         }
 
-                        var environment = AllocateHeapValue(new HeapEnvironmentObject(captureCells), captureCells);
-                        var closure = AllocateHeapValue(new HeapClosureObject(descriptor.EntryPoint, environment), [environment, .. captureCells]);
+                        var environment = AllocateHeapValue(new HeapEnvironmentObject(captureCells), CollectionsMarshal.AsSpan(captureCells));
+                        // The environment is on the heap now and references the cells, so rooting it is enough.
+                        var closure = AllocateHeapValue(new HeapClosureObject(descriptor.EntryPoint, environment), [environment]);
                         _stack[_stackTop++] = closure;
                         break;
                     }
@@ -458,7 +426,9 @@ public sealed class VirtualMachine
                 case InstructionKind.Print:
                     {
                         var result = _stack[--_stackTop];
-                        Console.WriteLine(_heap.FormatValue(result));
+                        _output.Append(_heap.FormatValue(result)).Append(Console.Out.NewLine);
+                        if (_output.Length >= OutputFlushThreshold)
+                            FlushOutput();
                         break;
                     }
             }
@@ -475,6 +445,10 @@ public sealed class VirtualMachine
     {
         if (a.Equals(b))
             return true;
+
+        // Only two heap values can still be equal (two strings with the same text); skip the heap lookups otherwise.
+        if (a.Kind != ValueKind.HeapObject || b.Kind != ValueKind.HeapObject)
+            return false;
 
         // Strings are interned, so equal handles already cover equal strings.
         // Compare contents anyway in case a string was created outside the intern table.
@@ -511,8 +485,7 @@ public sealed class VirtualMachine
                     if (index < 0 || index >= stringObject.Value.Length)
                         throw VirtualMachineError.IndexOutOfRange(index, stringObject.Value.Length);
 
-                    _heap.MaybeCollect(Roots([target]));
-                    return Value.FromHeapObject(_heap.InternString(stringObject.Value[index].ToString()));
+                    return CharToString(stringObject.Value[index], target);
                 }
 
             case HeapMapObject mapObject:
@@ -649,7 +622,9 @@ public sealed class VirtualMachine
         if (TryGetCell(_variables[slot], out _))
             return _variables[slot];
 
-        var cellValue = AllocateHeapValue(new HeapCellObject(_variables[slot]), [_variables[slot]]);
+        var current = _variables[slot];
+        EnsureHeapSpace([current]);
+        var cellValue = Value.FromCell(_heap.Allocate(new HeapCellObject(current)));
         _variables[slot] = cellValue;
 
         return cellValue;
@@ -709,16 +684,15 @@ public sealed class VirtualMachine
     /// </summary>
     private bool TryGetCell(Value value, out HeapCellObject cell)
     {
-        cell = null!;
-        if (!value.IsHeapAllocated())
+        // Cells carry their own value kind, so ordinary values (including lists, strings and maps)
+        // are rejected by a tag check without touching the heap. This runs on every variable read and write.
+        if (!value.IsCell)
+        {
+            cell = null!;
             return false;
+        }
 
-        var heapObject = _heap.Get<HeapObject>(value.GetRequiredHeapHandle());
-        if (heapObject is not HeapCellObject cellObject)
-            return false;
-
-        cell = cellObject;
-
+        cell = _heap.Get<HeapCellObject>(value.GetRequiredHeapHandle());
         return true;
     }
 
@@ -753,54 +727,325 @@ public sealed class VirtualMachine
         {
             yield return environment;
         }
-    }
 
-    /// <summary>
-    /// Enumerates all root values, including the current stack, variables, and optionally any additional roots provided.
-    /// </summary>
-    /// <param name="additionalRoots">Optional additional root values to include.</param>
-    /// <returns>An enumerable of root values.</returns>
-    private IEnumerable<Value> Roots(IEnumerable<Value>? additionalRoots = null)
-    {
-        foreach (var root in EnumerateRoots()) yield return root;
-        if (additionalRoots is not null)
+        // Environments of the callers further down the call stack are still in use once the callee returns.
+        foreach (var frame in _callStack)
         {
-            foreach (var root in additionalRoots) yield return root;
+            if (frame.PreviousEnvironment is { } previousEnvironment)
+                yield return previousEnvironment;
+        }
+
+        foreach (var constant in _constantValues)
+        {
+            yield return constant;
+        }
+
+        foreach (var handle in _asciiCharStrings)
+        {
+            if (handle is { } charHandle)
+                yield return Value.FromHeapObject(charHandle);
+        }
+
+        foreach (var preludeObject in _preludeObjects.Values)
+        {
+            yield return preludeObject;
         }
     }
 
     /// <summary>
-    /// Allocates a heap object and pushes it onto the stack, optionally including additional roots for garbage collection.
+    /// Makes sure the heap has a free slot, collecting garbage first if it does not.
+    /// The root set is only built when a collection actually runs, so the common case allocates nothing.
+    /// </summary>
+    /// <param name="additionalRoots">Values that are live but not yet reachable from the stack or variables,
+    /// such as the operands of the instruction being executed.</param>
+    private void EnsureHeapSpace(ReadOnlySpan<Value> additionalRoots = default)
+    {
+        if (!_heap.NeedsCollection())
+            return;
+
+        var roots = new List<Value>(EnumerateRoots());
+        foreach (var root in additionalRoots)
+        {
+            roots.Add(root);
+        }
+
+        _heap.MaybeCollect(roots);
+    }
+
+    /// <summary>
+    /// Allocates a heap object and pushes it onto the stack.
     /// </summary>
     /// <param name="heapObject">The heap object to allocate.</param>
-    /// <param name="additionalRoots">Optional additional root values to include during garbage collection.</param>
-    private void AllocateHeapObject(HeapObject heapObject, IEnumerable<Value>? additionalRoots = null)
+    /// <param name="additionalRoots">Values the new object references, kept alive if a collection runs first.</param>
+    private void AllocateHeapObject(HeapObject heapObject, ReadOnlySpan<Value> additionalRoots = default)
     {
         _stack[_stackTop++] = AllocateHeapValue(heapObject, additionalRoots);
     }
 
-    private Value AllocateHeapValue(HeapObject heapObject, IEnumerable<Value>? additionalRoots = null)
+    private Value AllocateHeapValue(HeapObject heapObject, ReadOnlySpan<Value> additionalRoots = default)
     {
-        _heap.MaybeCollect(Roots(additionalRoots));
+        EnsureHeapSpace(additionalRoots);
 
         return Value.FromHeapObject(_heap.Allocate(heapObject));
     }
 
     /// <summary>
-    /// Converts a constant to a Value, handling string constants by interning them in the heap.
+    /// Calls a standard library method on a list, string, map or prelude object. The arguments and the receiver
+    /// are popped from the stack and the result is pushed.
+    /// Kept out of the interpreter loop on purpose: extra locals in that one large method make the JIT
+    /// optimize every instruction worse.
     /// </summary>
-    /// <param name="constant">The constant to convert.</param>
-    /// <returns>The corresponding Value.</returns>
-    private Value ConstantToValue(Constant constant)
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void InvokeNativeMethod(Value target, HeapObject heapObject, string methodName, int argumentCount)
     {
-        if (constant.Kind != ConstantKind.String)
+        var args = argumentCount == 0 ? [] : new Value[argumentCount];
+        for (var i = argumentCount - 1; i >= 0; i--)
         {
-            return Value.ConstantToValue(constant);
+            args[i] = _stack[--_stackTop];
         }
 
-        _heap.MaybeCollect(EnumerateRoots());
+        _stackTop--; // the receiver, already resolved by the caller
 
-        return Value.FromHeapObject(_heap.InternString(constant.String!));
+        var callSite = NativeCallSite.For(heapObject);
+        var validated = _nativeCallSites[_ip] == callSite;
+
+        _stack[_stackTop++] = NativeMemberDispatcher.Invoke(_heap, target, heapObject, methodName, args, validated);
+        _nativeCallSites[_ip] = callSite;
+    }
+
+    /// <summary>
+    /// Writes buffered <c>print</c> output to <see cref="Console.Out"/>.
+    /// </summary>
+    private void FlushOutput()
+    {
+        if (_output.Length == 0)
+            return;
+
+        Console.Out.Write(_output.ToString());
+        _output.Clear();
+    }
+
+    /// <summary>
+    /// Checks once per <see cref="Execute"/> that every instruction carries the operands the interpreter loop reads,
+    /// so the loop itself can read <see cref="Instruction.Operand"/> and <see cref="Instruction.StringOperand"/> unchecked.
+    /// </summary>
+    private static void ValidateOperands(List<Instruction> instructions)
+    {
+        foreach (var instruction in instructions)
+        {
+            switch (instruction.Kind)
+            {
+                case InstructionKind.PushConst:
+                case InstructionKind.StoreVar:
+                case InstructionKind.LoadVar:
+                case InstructionKind.LoadGlobal:
+                case InstructionKind.StoreGlobal:
+                case InstructionKind.LoadCapture:
+                case InstructionKind.StoreCapture:
+                case InstructionKind.Jump:
+                case InstructionKind.JumpIfFalse:
+                case InstructionKind.JumpIfTrue:
+                case InstructionKind.MakeArray:
+                case InstructionKind.CallValue:
+                case InstructionKind.MakeClosure:
+                    instruction.GetSafeIntOperand();
+                    break;
+
+                case InstructionKind.NewStruct:
+                case InstructionKind.CallMemberMethod:
+                    instruction.GetSafeIntOperand();
+                    instruction.GetSafeStringOperand();
+                    break;
+
+                case InstructionKind.LoadPreludeGlobal:
+                case InstructionKind.LoadField:
+                case InstructionKind.StoreField:
+                case InstructionKind.CallFn:
+                    instruction.GetSafeStringOperand();
+                    break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Resolves the entry address of every <c>CallFn</c> once per <see cref="Execute"/>.
+    /// Unknown functions get -1 and still raise <see cref="VirtualMachineError.UndefinedFunction"/> when called.
+    /// </summary>
+    private int[] ResolveCallTargets(List<Instruction> instructions)
+    {
+        var targets = new int[instructions.Count];
+        for (var i = 0; i < instructions.Count; i++)
+        {
+            var instruction = instructions[i];
+            targets[i] = instruction.Kind == InstructionKind.CallFn
+                && instruction.StringOperand is { } name
+                && _functionAddresses.TryGetValue(name, out var address)
+                ? address
+                : -1;
+        }
+
+        return targets;
+    }
+
+    /// <summary>
+    /// Pops <paramref name="count"/> values into a new list (in source order) and pushes the list.
+    /// Fills the list directly instead of building an array first and copying it.
+    /// </summary>
+    private void MakeArrayFromStack(int count)
+    {
+        var elements = new List<Value>(count);
+        CollectionsMarshal.SetCount(elements, count);
+        var span = CollectionsMarshal.AsSpan(elements);
+
+        for (var i = count - 1; i >= 0; i--)
+        {
+            span[i] = _stack[--_stackTop];
+        }
+
+        AllocateHeapObject(new HeapArrayObject(elements), span);
+    }
+
+    /// <summary>
+    /// Creates a struct instance from <paramref name="argumentCount"/> stack values (positional, in field order)
+    /// and pushes it. Fields without an argument are <c>undefined</c>.
+    /// </summary>
+    private void NewStructInstance(string structName, int argumentCount)
+    {
+        var layout = GetStructLayout(structName);
+
+        if (argumentCount > layout.Length)
+            throw VirtualMachineError.StructConstructorArgumentCountMismatch(structName, layout.Length, argumentCount);
+
+        var values = new Value[layout.Length];
+        for (var i = argumentCount - 1; i >= 0; i--)
+        {
+            values[i] = _stack[--_stackTop];
+        }
+
+        for (var i = argumentCount; i < values.Length; i++)
+        {
+            values[i] = Value.Undefined();
+        }
+
+        AllocateHeapObject(new HeapStructObject(structName, layout, values), values);
+    }
+
+    /// <summary>
+    /// Returns the shared field-name array for a struct type. Every instance of the type references the same array,
+    /// which is what lets <see cref="GetFieldIndex"/> recognise a cached layout by reference.
+    /// </summary>
+    private string[] GetStructLayout(string structName)
+    {
+        if (!_structDefinitions.TryGetValue(structName, out var fields))
+            throw VirtualMachineError.UndefinedStruct(structName);
+
+        // Rebuild when the definition object changed, e.g. a struct redefined in the REPL.
+        if (_structLayouts.TryGetValue(structName, out var cached) && ReferenceEquals(cached.Definition, fields))
+            return cached.Layout;
+
+        var layout = fields.ToArray();
+        _structLayouts[structName] = (fields, layout);
+
+        return layout;
+    }
+
+    private HeapStructObject GetFieldTarget(Value target)
+    {
+        if (!target.IsHeapAllocated())
+            throw VirtualMachineError.FieldAccessTargetNotStruct(target.Kind);
+
+        var heapObject = _heap.Get<HeapObject>(target.GetRequiredHeapHandle());
+
+        return heapObject as HeapStructObject ?? throw VirtualMachineError.FieldAccessTargetNotStruct(heapObject.Kind);
+    }
+
+    /// <summary>
+    /// Returns the index of a field for the <c>LoadField</c>/<c>StoreField</c> at the current instruction.
+    /// Each instruction remembers the last layout it saw and the index it found there, so a field access on the
+    /// same struct type is an array read instead of a name lookup.
+    /// </summary>
+    private int GetFieldIndex(HeapStructObject structObject, string fieldName)
+    {
+        ref var entry = ref _fieldCache[_ip];
+        if (ReferenceEquals(entry.Layout, structObject.FieldNames))
+            return entry.Index;
+
+        return ResolveFieldIndex(structObject, fieldName, ref entry);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int ResolveFieldIndex(HeapStructObject structObject, string fieldName, ref FieldCacheEntry entry)
+    {
+        var index = structObject.IndexOf(fieldName);
+        if (index < 0)
+            throw VirtualMachineError.UnknownStructField(fieldName);
+
+        entry = new FieldCacheEntry(structObject.FieldNames, index);
+        return index;
+    }
+
+    /// <summary>The struct layout a field instruction last resolved, and the field's index in it.</summary>
+    private readonly record struct FieldCacheEntry(string[]? Layout, int Index);
+
+    /// <summary>
+    /// The kind of native receiver a <c>CallMemberMethod</c> call site was validated for.
+    /// Prelude objects also carry their name, because <c>Math.abs</c> and <c>File.abs</c> validate differently.
+    /// </summary>
+    private readonly record struct NativeCallSite(ValueKind Kind, string? PreludeName, bool IsValid)
+    {
+        public static NativeCallSite For(HeapObject receiver)
+            => new(receiver.Kind, (receiver as HeapNativeObject)?.NativeObjectName, IsValid: true);
+    }
+
+    /// <summary>
+    /// Converts the constant pool to values once per <see cref="Execute"/>, interning string constants a single time.
+    /// The result is a GC root, so the interned constants stay valid for the whole run.
+    /// </summary>
+    private Value[] BuildConstantValues(List<Constant> constants)
+    {
+        var values = new Value[constants.Count];
+        for (var i = 0; i < constants.Count; i++)
+        {
+            var constant = constants[i];
+            values[i] = constant.Kind == ConstantKind.String
+                ? Value.FromHeapObject(_heap.InternString(constant.String!))
+                : Value.ConstantToValue(constant);
+        }
+
+        return values;
+    }
+
+    /// <summary>
+    /// Returns the one-character string for <paramref name="c"/>. ASCII characters are cached, so indexing into
+    /// strings (e.g. puzzle grids) does not allocate a new string or hit the intern table each time.
+    /// </summary>
+    private Value CharToString(char c, Value source)
+    {
+        if (c < _asciiCharStrings.Length && _asciiCharStrings[c] is { } cached)
+            return Value.FromHeapObject(cached);
+
+        EnsureHeapSpace([source]);
+        var handle = _heap.InternString(c.ToString());
+
+        if (c < _asciiCharStrings.Length)
+            _asciiCharStrings[c] = handle;
+
+        return Value.FromHeapObject(handle);
+    }
+
+    /// <summary>
+    /// Returns the shared object for a prelude global such as <c>File</c>, <c>Map</c> or <c>Math</c>.
+    /// Prelude objects carry no state, so one per name is created and reused for the lifetime of the VM.
+    /// </summary>
+    private Value GetPreludeObject(string name)
+    {
+        if (_preludeObjects.TryGetValue(name, out var preludeObject))
+            return preludeObject;
+
+        preludeObject = AllocateHeapValue(new HeapNativeObject(name, []));
+        _preludeObjects[name] = preludeObject;
+
+        return preludeObject;
     }
 
     /// <summary>

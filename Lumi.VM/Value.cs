@@ -1,50 +1,69 @@
-﻿using Lumi.Bytecode.Constants;
+﻿using System.Runtime.InteropServices;
+using Lumi.Bytecode.Constants;
 using Lumi.VM.Heap;
 
 namespace Lumi.VM;
 
 /// <summary>
-/// Represents a VM value as a tagged union. Storing Value as a readonly struct means every
-/// stack push is an inline copy into the List backing array — no heap allocation, no GC pressure.
-/// Only the payload field matching Kind carries a meaningful value; all others are at their default.
+/// Represents a VM value as a tagged union in 16 bytes: an 8-byte number, a 4-byte payload and a 4-byte kind.
+/// Every push, pop, variable access and list element copies one of these, so its size matters.
+/// <list type="bullet">
+/// <item><see cref="ValueKind.Number"/>: the number is in <c>_number</c>.</item>
+/// <item><see cref="ValueKind.Boolean"/>: the payload is 1 for true and 0 for false.</item>
+/// <item><see cref="ValueKind.HeapObject"/>: the payload is the heap handle id.</item>
+/// <item><see cref="ValueKind.Reference"/>: a closure cell; the payload is the heap handle id of the cell.
+/// Giving cells their own kind lets the VM tell a captured variable from an ordinary heap value without a heap lookup.</item>
+/// </list>
+/// Fields that do not belong to the kind are zero, so <see cref="Number"/> is 0 for non-numbers, as before.
 /// </summary>
+[StructLayout(LayoutKind.Sequential)]
 internal readonly struct Value : IEquatable<Value>
 {
+    private readonly double _number;
+    private readonly int _payload;
+
     public ValueKind Kind { get; }
 
-    // Payload fields — only the one matching Kind is populated.
-    public double Number { get; }
-    public bool Bool { get; }
-    public HeapHandle? HeapHandle { get; }
+    public double Number => _number;
 
-    private Value(
-        ValueKind kind,
-        double number = 0,
-        bool b = false,
-        HeapHandle? heapHandle = null)
+    public bool Bool => Kind == ValueKind.Boolean && _payload != 0;
+
+    public HeapHandle? HeapHandle => IsHeapAllocated() ? new HeapHandle(_payload) : null;
+
+    private Value(ValueKind kind, double number = 0, int payload = 0)
     {
         Kind = kind;
-        Number = number;
-        Bool = b;
-        HeapHandle = heapHandle;
+        _number = number;
+        _payload = payload;
     }
 
     public static Value FromNumber(double n) => new(ValueKind.Number, number: n);
-    public static Value FromBoolean(bool b) => new(ValueKind.Boolean, b: b);
+    public static Value FromBoolean(bool b) => new(ValueKind.Boolean, payload: b ? 1 : 0);
     public static Value Undefined() => new(ValueKind.Undefined);
-    public static Value FromHeapObject(HeapHandle heapHandle) => new(ValueKind.HeapObject, heapHandle: heapHandle);
+    public static Value FromHeapObject(HeapHandle heapHandle) => new(ValueKind.HeapObject, payload: heapHandle.HandleId);
 
     /// <summary>
-    /// Determines whether this Value represents a heap-allocated object. If true, the HeapHandle field contains
-    /// a valid reference to the heap-allocated object.
+    /// A reference to a <see cref="HeapCellObject"/> that holds a captured variable.
     /// </summary>
-    public bool IsHeapAllocated() => HeapHandle is not null;
+    public static Value FromCell(HeapHandle cellHandle) => new(ValueKind.Reference, payload: cellHandle.HandleId);
 
     /// <summary>
-    /// Returns the HeapHandle for this Value if it is heap-allocated, or throws an exception if it is not. 
+    /// True for a closure cell created with <see cref="FromCell"/>. A tag check only, no heap access.
+    /// </summary>
+    public bool IsCell => Kind == ValueKind.Reference;
+
+    /// <summary>
+    /// Determines whether this Value refers to a heap object (including closure cells).
+    /// If true, <see cref="GetRequiredHeapHandle"/> returns its handle.
+    /// </summary>
+    public bool IsHeapAllocated() => Kind is ValueKind.HeapObject or ValueKind.Reference;
+
+    /// <summary>
+    /// Returns the HeapHandle for this Value if it is heap-allocated, or throws an exception if it is not.
     /// </summary>
     /// <returns><see cref="HeapHandle"/></returns>
-    public HeapHandle GetRequiredHeapHandle() => HeapHandle ?? throw VirtualMachineError.ValueNotHeapAllocated(Kind);
+    public HeapHandle GetRequiredHeapHandle()
+        => IsHeapAllocated() ? new HeapHandle(_payload) : throw VirtualMachineError.ValueNotHeapAllocated(Kind);
 
     public static Value ConstantToValue(Constant constant) => constant.Kind switch
     {
@@ -82,13 +101,12 @@ internal readonly struct Value : IEquatable<Value>
     /// </summary>
     public bool Equals(Value other)
         => Kind == other.Kind
-            && Number.Equals(other.Number)
-            && Bool == other.Bool
-            && HeapHandle == other.HeapHandle;
+            && _payload == other._payload
+            && _number.Equals(other._number);
 
     public override bool Equals(object? obj) => obj is Value other && Equals(other);
 
-    public override int GetHashCode() => HashCode.Combine(Kind, Number, Bool, HeapHandle);
+    public override int GetHashCode() => HashCode.Combine(Kind, _number, _payload);
 
     public static bool operator ==(Value left, Value right) => left.Equals(right);
 
