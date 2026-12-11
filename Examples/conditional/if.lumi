@@ -23,6 +23,6 @@ if (raining || temperature < 0) {
 if (temperature > 10) {
     let message -> "above 10";
     if (temperature < 20) {
-        print message;    // "above 10"
+        print message;    // above 10
     }
 }

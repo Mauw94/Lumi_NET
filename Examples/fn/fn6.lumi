@@ -13,7 +13,7 @@ struct Player {
 }
 
 let p: Player -> new Player();
-print p.name;             // "Player 1"
+print p.name;             // Player 1
 
 p.takeDamage(30);
 print p.health;           // 70

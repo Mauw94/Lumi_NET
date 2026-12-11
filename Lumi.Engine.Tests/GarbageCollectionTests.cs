@@ -27,7 +27,7 @@ public sealed class GarbageCollectionTests
             print "item";
             """;
 
-        Assert.AreEqual($"5000{Environment.NewLine}\"item\"", ExecuteAndCapture(source));
+        Assert.AreEqual($"5000{Environment.NewLine}item", ExecuteAndCapture(source));
     }
 
     [TestMethod]
@@ -45,7 +45,7 @@ public sealed class GarbageCollectionTests
             print row[0] + row[1] + row[2];
             """;
 
-        Assert.AreEqual($"1500{Environment.NewLine}\"#.#\"", ExecuteAndCapture(source));
+        Assert.AreEqual($"1500{Environment.NewLine}#.#", ExecuteAndCapture(source));
     }
 
     [TestMethod]
@@ -57,7 +57,7 @@ public sealed class GarbageCollectionTests
             print word[1] == "é";
             """;
 
-        Assert.AreEqual($"\"é\"{Environment.NewLine}True", ExecuteAndCapture(source));
+        Assert.AreEqual($"é{Environment.NewLine}True", ExecuteAndCapture(source));
     }
 
     [TestMethod]
@@ -126,7 +126,7 @@ public sealed class GarbageCollectionTests
             print run();
             """;
 
-        Assert.AreEqual("\"hello world\"", ExecuteAndCapture(source));
+        Assert.AreEqual("hello world", ExecuteAndCapture(source));
     }
 
     private static string ExecuteAndCapture(string source)

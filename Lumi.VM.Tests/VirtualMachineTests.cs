@@ -904,7 +904,7 @@ public sealed class VirtualMachineTests
         var output = CaptureOutput(() => new VirtualMachine().Execute(bytecode));
         var lines = output.Split(Environment.NewLine);
         Assert.HasCount(2, lines);
-        Assert.AreEqual("\"Alice\"", lines[0]);
+        Assert.AreEqual("Alice", lines[0]);
         Assert.AreEqual("30", lines[1]);
     }
 
@@ -1049,7 +1049,7 @@ public sealed class VirtualMachineTests
         var output = CaptureOutput(() => new VirtualMachine().Execute(bytecode));
         var lines = output.Split(Environment.NewLine);
         Assert.HasCount(2, lines);
-        Assert.AreEqual("\"Unknown\"", lines[0]);
+        Assert.AreEqual("Unknown", lines[0]);
         Assert.AreEqual("undefined", lines[1]);
     }
 
@@ -1108,7 +1108,7 @@ public sealed class VirtualMachineTests
         var output = CaptureOutput(() => new VirtualMachine().Execute(bytecode));
         var lines = output.Split(Environment.NewLine);
         Assert.HasCount(2, lines);
-        Assert.AreEqual("\"test\"", lines[0]);
+        Assert.AreEqual("test", lines[0]);
         Assert.AreEqual("5", lines[1]);
     }
 

@@ -11,7 +11,7 @@ print point == (4, 3);    // False
 // Items can be any value, including strings and other tuples.
 let labelled -> ("start", (0, 0));
 print labelled[1];        // (0, 0)
-print labelled[0];		  // "start"
+print labelled[0];		  // start
 
 // Tuples can't be changed; build a new one instead.
 let moved -> (point[0] + 1, point[1]);

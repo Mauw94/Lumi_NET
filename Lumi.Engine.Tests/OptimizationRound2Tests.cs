@@ -133,7 +133,7 @@ public sealed class OptimizationRound2Tests
             if (!false) { print 'not false'; }
             """;
 
-        Assert.AreEqual(string.Join(Environment.NewLine, "4", "\"yesnoonezero\"", "False", "False", "\"not false\""), ExecuteAndCapture(source));
+        Assert.AreEqual(string.Join(Environment.NewLine, "4", "yesnoonezero", "False", "False", "not false"), ExecuteAndCapture(source));
     }
 
     private static string ExecuteAndCapture(string source)

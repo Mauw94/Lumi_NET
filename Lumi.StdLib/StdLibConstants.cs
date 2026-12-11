@@ -76,6 +76,22 @@ public static class StdLibConstants
         public const string Create = "create";
     }
 
+    public static class AssertPreludeMethods
+    {
+        public const string Equal = "equal";
+        public const string IsTrue = "isTrue";
+    }
+
+    public static class ClockPreludeMethods
+    {
+        public const string Now = "now";
+    }
+
+    public static class ScriptPreludeMethods
+    {
+        public const string Args = "args";
+    }
+
     public static class SetPreludeMethods
     {
         public const string Create = "create";

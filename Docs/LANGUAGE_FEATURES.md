@@ -8,9 +8,9 @@ This document tracks what Lumi can do today, where the rough edges still are, an
 | --- | --- | --- |
 | Literals | Numbers, strings, booleans, `null`, `undefined` | Core literal forms are tokenized and parsed directly. |
 | Variables | `let`, `var`, `const` | Optional type annotations use `:` and initialization uses `->`. |
-| Expressions | Arithmetic (`+ - * / %`), comparison (`== != < > <= >=`), short-circuit `&&` / `\|\|`, unary `-` and `!`, parentheses | `==` compares numbers, booleans, strings and tuples by value, and lists, maps, sets and structs by reference. |
+| Expressions | Arithmetic (`+ - * / %`), comparison (`== != < > <= >=`), short-circuit `&&` / `\|\|`, ternary `cond ? a : b`, unary `-` and `!`, parentheses | `==` compares numbers, booleans, strings and tuples by value, and lists, maps, sets and structs by reference. |
 | Assignment | `=` / `->`, compound `+=`, `-=`, `*=` | Targets can be variables, struct fields (`p.age`) or indexes (`xs[i]`, `grid[r][c]`, `counts[key]`). |
-| Output | `print` | Simple built-in output statement. |
+| Output | `print` | A string prints as plain text (`print "Part 1: " + 42` shows `Part 1: 42`); strings inside lists, maps, sets, tuples and structs keep their quotes. Booleans print as `True` / `False`. |
 | Blocks and scope | `{ ... }` blocks with lexical scoping | Inner declarations can shadow outer names. |
 | Conditionals | `if` / `else` | Works for both simple and nested branches. |
 | Loops | `for i in start to end step n`, `for x in items`, `while (cond)`, `break`, `continue` | `step` is optional (default 1), `end` is inclusive, and a negative `step` counts down. `for x in` walks lists, strings (one-character strings), tuples, map keys and set elements. `break` / `continue` apply to the innermost loop. |
@@ -21,7 +21,7 @@ This document tracks what Lumi can do today, where the rough edges still are, an
 | Maps | `Map.create()`, `m[key]`, `m[key] = v`, `get`, `getOr`, `set`, `has`, `remove`, `keys`, `values`, `length` | Keys can be numbers, strings, booleans or tuples. A missing key reads as `undefined`. Keys keep insertion order. |
 | Sets | `Set.create()`, `Set.from(items)`, `add`, `has` / `contains`, `remove`, `length`, `values` | Elements compare like map keys, keep insertion order and print as `{1, 2}`. `add` returns the set, so calls chain. `Set.from` takes a list, string, tuple, map (its keys) or set. |
 | Tuples | `(a, b, ...)`, `t[i]`, `length` | Two or more items; `(x)` is still just parentheses. Immutable, compared by value, so `(r, c)` works as a map key or set element. Lists of tuples `sort` item by item. |
-| Standard library | Implicit prelude globals `File` (`readText`, `readLines`, `writeText`, ...), `Map` (`create`), `Set` (`create`, `from`) and `Math` (`abs`, `min`, `max`, `floor`, `ceil`, `sqrt`, `pow`) | Available without `import`. |
+| Standard library | Implicit prelude globals `File` (`readText`, `readLines`, `writeText`, ...), `Map` (`create`), `Set` (`create`, `from`) and `Math` (`abs`, `min`, `max`, `floor`, `ceil`, `sqrt`, `pow`), plus `Assert` (`equal`, `isTrue`), `Clock` (`now`) and `Script` (`args`) | Available without `import`. A failed assertion stops the program with `Runtime error: Assertion failed: expected ..., got ...`. |
 | Types in syntax | Primitive annotations and parameterized forms such as `list<Car>` | The syntax exists today even though the type system is still evolving. |
 
 ## Syntax snapshot
@@ -135,6 +135,32 @@ File.writeText("input.txt", "1\n2\n3");
 let contents: str -> File.readText("input.txt");
 print contents;
 ```
+
+### Ternary, assertions, timing and script arguments
+
+```lumi
+let n -> 7;
+print n % 2 == 0 ? "even" : "odd";    // odd: only the chosen branch runs
+
+Assert.equal(2 + 2, 4);               // does nothing when the values are equal
+Assert.isTrue(n > 0, "n must be positive");
+
+let start -> Clock.now();             // milliseconds; only differences between two readings mean anything
+let elapsed -> Clock.now() - start;
+
+let args -> Script.args();            // extra words after the script name on the command line
+let path -> args.length() > 0 ? args[0] : "input.txt";
+```
+
+Run a script with arguments from the repository root:
+
+```text
+dotnet run -c Release --project Lumi.Engine -- day04 path/to/input.txt
+```
+
+In the interactive menu, type the arguments after the script name (`s`, then `day04 path/to/input.txt`).
+A script name that matches a file name exactly wins over partial matches, so `day01` picks `day01.lumi`
+rather than `day01_part2.lumi`.
 
 ## Current limits
 

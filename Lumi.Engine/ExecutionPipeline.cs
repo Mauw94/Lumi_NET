@@ -1,4 +1,4 @@
-﻿using Lumi.Bytecode;
+using Lumi.Bytecode;
 using Lumi.Engine.ExecutionSteps;
 using Lumi.VM;
 using SemanticAnalyzerType = Lumi.SemanticAnalyzer.SemanticAnalyzer;
@@ -40,6 +40,17 @@ public class ExecutionPipeline(IEnumerable<IPipelineExecutionStep> steps)
             }
 
             return true;
+        }
+        catch (VirtualMachineError ex)
+        {
+            // Errors in the Lumi program itself: the message is what the user needs, not the C# stack.
+            Console.WriteLine($"Runtime error: {ex.Message}");
+            return false;
+        }
+        catch (BytecodeError ex)
+        {
+            Console.WriteLine($"Compile error: {ex.Message}");
+            return false;
         }
         catch (Exception ex)
         {

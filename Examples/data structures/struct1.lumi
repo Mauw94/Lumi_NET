@@ -11,7 +11,7 @@ print p;                  // {name: undefined, age: undefined}
 // Fields are read and written with a dot.
 p.name = "Ada";
 p.age = 36;
-print p.name;             // "Ada"
+print p.name;             // Ada
 print p;                  // {name: "Ada", age: 36}
 
 p.age += 1;

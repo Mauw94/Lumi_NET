@@ -1,4 +1,4 @@
-﻿using Lumi.Bytecode;
+using Lumi.Bytecode;
 using Lumi.Engine.ExecutionSteps;
 using Lumi.VM;
 using Microsoft.Extensions.DependencyInjection;
@@ -103,7 +103,7 @@ public sealed class ExecutionPipelineTests
 
         Assert.IsTrue(succeeded);
         Assert.HasCount(2, lines);
-        Assert.AreEqual("\"Alice\"", lines[0]);
+        Assert.AreEqual("Alice", lines[0]);
         Assert.AreEqual("5", lines[1]);
     }
 
@@ -146,7 +146,7 @@ public sealed class ExecutionPipelineTests
 
             Assert.IsTrue(succeeded);
             Assert.HasCount(1, lines);
-            Assert.AreEqual("\"42\"", lines[0]);
+            Assert.AreEqual("42", lines[0]);
             Assert.AreEqual("42", File.ReadAllText(tempPath));
         }
         finally
@@ -174,7 +174,8 @@ public sealed class ExecutionPipelineTests
         var output = writer.ToString();
 
         Assert.IsFalse(succeeded);
-        Assert.Contains("Lumi.VM.VirtualMachineError", output);
+        Assert.Contains("Runtime error:", output);
+        Assert.IsFalse(output.Contains("   at ", StringComparison.Ordinal), "no .NET stack trace");
         Assert.IsFalse(output.Contains("System.IO.FileNotFoundException", StringComparison.Ordinal));
     }
 
@@ -205,8 +206,8 @@ public sealed class ExecutionPipelineTests
             Assert.IsTrue(succeeded);
             Assert.HasCount(3, lines);
             Assert.AreEqual("2", lines[0]);
-            Assert.AreEqual("\"alpha\"", lines[1]);
-            Assert.AreEqual("\"beta\"", lines[2]);
+            Assert.AreEqual("alpha", lines[1]);
+            Assert.AreEqual("beta", lines[2]);
         }
         finally
         {

@@ -101,7 +101,7 @@ public sealed class LanguageGapTests
             for v in Set.from([5, 5, 6]) { print v; }
             """;
 
-        Assert.AreEqual(Lines("3", "1", "2", "\"a\"", "\"b\"", "7", "8", "\"a1\"", "\"b2\"", "5", "6"), ExecuteAndCapture(source));
+        Assert.AreEqual(Lines("3", "1", "2", "a", "b", "7", "8", "a1", "b2", "5", "6"), ExecuteAndCapture(source));
     }
 
     [TestMethod]
@@ -122,7 +122,7 @@ public sealed class LanguageGapTests
             print "done";
             """;
 
-        Assert.AreEqual(Lines("30", "\"done\""), ExecuteAndCapture(source));
+        Assert.AreEqual(Lines("30", "done"), ExecuteAndCapture(source));
     }
 
     [TestMethod]

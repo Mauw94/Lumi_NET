@@ -3,9 +3,9 @@
 let path -> "fileio-example.txt";
 
 File.writeText(path, "Hello world!");       // creates or overwrites the file
-print File.readText(path);                  // "Hello world!"
+print File.readText(path);                  // Hello world!
 
 File.appendText(path, " And hello again.");  // adds to the end
-print File.readText(path);                  // "Hello world! And hello again."
+print File.readText(path);                  // Hello world! And hello again.
 
 File.delete(path);

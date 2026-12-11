@@ -8,8 +8,8 @@ for r in 0 to grid.length() - 1 {
     }
 }
 
-print cells[(1, 1)];      // "#"
-print cells[(0, 1)];      // "."
+print cells[(1, 1)];      // #
+print cells[(0, 1)];      // .
 print cells[(9, 9)];      // undefined: not on the grid
 
 // Count the tree neighbours of the middle cell.

@@ -120,6 +120,12 @@ public sealed class SemanticAnalyzer
                 Visit(logicalExpr.Right);
                 break;
 
+            case ConditionalExpression conditionalExpr:
+                Visit(conditionalExpr.Condition);
+                Visit(conditionalExpr.WhenTrue);
+                Visit(conditionalExpr.WhenFalse);
+                break;
+
             case BreakStatement:
                 if (_loopDepth == 0)
                     throw SemanticAnalyzerError.LoopControlOutsideLoop("break");
@@ -942,12 +948,22 @@ public sealed class SemanticAnalyzer
             TupleLiteral => (TypeKind.Tuple, null),
             BinaryExpression binaryExpression => InferBinaryExpressionType(binaryExpression),
             LogicalExpression => (TypeKind.Boolean, null),
+            ConditionalExpression conditional => InferConditionalType(conditional),
             UnaryExpression unaryExpression => unaryExpression.Operator == "!" ? (TypeKind.Boolean, null) : (TypeKind.Int, null),
             NewExpression newExpression when _structFieldOrder.ContainsKey(newExpression.TypeName.Name) => (TypeKind.Struct, newExpression.TypeName.Name),
             MemberExpression memberExpression => InferMemberExpressionType(memberExpression),
             CallExpression callExpression => InferCallExpressionType(callExpression),
             _ => (TypeKind.Unknown, null)
         };
+    }
+
+    /// <summary>The type both branches share, or unknown when they differ.</summary>
+    private (TypeKind Type, string? StructName) InferConditionalType(ConditionalExpression conditional)
+    {
+        var whenTrue = InferTypeInfo(conditional.WhenTrue);
+        var whenFalse = InferTypeInfo(conditional.WhenFalse);
+
+        return whenTrue == whenFalse ? whenTrue : (TypeKind.Unknown, null);
     }
 
     private (TypeKind Type, string? StructName) InferBinaryExpressionType(BinaryExpression binaryExpression)

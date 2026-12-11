@@ -97,6 +97,14 @@ public class LogicalExpression : Node
     public required Node Right { get; set; }
 }
 
+/// <summary><c>condition ? whenTrue : whenFalse</c>: only the chosen branch is evaluated.</summary>
+public class ConditionalExpression : Node
+{
+    public required Node Condition { get; set; }
+    public required Node WhenTrue { get; set; }
+    public required Node WhenFalse { get; set; }
+}
+
 public class AssignmentExpression : Node
 {
     public required Node Left { get; set; }

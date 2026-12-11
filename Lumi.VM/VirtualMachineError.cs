@@ -1,4 +1,4 @@
-﻿using Lumi.Bytecode.Constants;
+using Lumi.Bytecode.Constants;
 using Lumi.Bytecode.Instructions;
 
 namespace Lumi.VM;
@@ -7,7 +7,8 @@ namespace Lumi.VM;
 /// Represents errors that occur during the execution of a virtual machine.
 /// </summary>
 /// <param name="message">The error message that describes the reason for the exception.</param>
-internal sealed class VirtualMachineError(string message) : Exception(message)
+/// <summary>A runtime error in a Lumi program (bad index, failed assertion, ...): reported to the user without a .NET stack trace.</summary>
+public sealed class VirtualMachineError(string message) : Exception(message)
 {
     internal static VirtualMachineError InvalidValueTypes(Value a, Value b, string operation)
         => new($"Invalid value types for operation '{operation}': {a.Kind} and {b.Kind}");
@@ -18,6 +19,8 @@ internal sealed class VirtualMachineError(string message) : Exception(message)
     internal static VirtualMachineError StackUnderflow() => new("Stack contains no values to pop.");
 
     internal static VirtualMachineError StackOverflow() => new("Stack overflow: maximum stack size exceeded.");
+
+    internal static VirtualMachineError AssertionFailed(string detail) => new($"Assertion failed: {detail}");
 
     internal static VirtualMachineError TupleIsImmutable() => new("Tuples cannot be changed. Build a new tuple instead.");
 

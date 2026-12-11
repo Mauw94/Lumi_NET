@@ -1,4 +1,4 @@
-﻿using Lumi.Bytecode;
+using Lumi.Bytecode;
 using Lumi.Engine;
 using Lumi.VM;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,6 +13,18 @@ var repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..
 Directory.SetCurrentDirectory(repoRoot);
 #endif
 
+// `Lumi.Engine <script> [args...]` runs one script and exits; the extra words are available as Script.args().
+if (args.Length > 0)
+{
+    var source = await LoadScript(args[0]);
+    if (string.IsNullOrEmpty(source))
+    {
+        return 1;
+    }
+
+    return ExecuteScript(source, args[1..], serviceProvider, clearConsole: false) ? 0 : 1;
+}
+
 while (true)
 {
     Console.WriteLine("Execute S or R? (script/repl)");
@@ -21,15 +33,15 @@ while (true)
     switch (choice)
     {
         case "s":
-            Console.WriteLine("Enter script name (no extension): ");
-            var scriptName = Console.ReadLine()?.ToLower().Trim();
+            Console.WriteLine("Enter script name (no extension), optionally followed by arguments: ");
+            var words = (Console.ReadLine() ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
-            if (string.IsNullOrEmpty(scriptName))
+            if (words.Length == 0)
             {
                 break;
             }
 
-            ExecuteScript(await LoadScript(scriptName), serviceProvider);
+            ExecuteScript(await LoadScript(words[0]), words[1..], serviceProvider, clearConsole: true);
             break;
 
         case "r":
@@ -39,11 +51,11 @@ while (true)
     }
 }
 
+// Finds a script by name under Examples: a path to an existing file wins, then an exact file name
+// (so "day01" picks day01.lumi over day01_part2.lumi), then the first file whose path contains the name.
 static async Task<string> LoadScript(string scriptName)
 {
-    var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Examples"));
-    var files = Directory.GetFiles(root, "*.lumi*", SearchOption.AllDirectories);
-    var path = files.FirstOrDefault(f => f.Contains(scriptName, StringComparison.OrdinalIgnoreCase)) ?? string.Empty;
+    var path = File.Exists(scriptName) ? scriptName : FindExampleScript(scriptName);
 
     if (string.IsNullOrEmpty(path) || !File.Exists(path))
     {
@@ -54,24 +66,46 @@ static async Task<string> LoadScript(string scriptName)
     return await File.ReadAllTextAsync(path);
 }
 
-static void ExecuteScript(string source, IServiceProvider serviceProvider)
+static string FindExampleScript(string scriptName)
 {
-    var vm = new VirtualMachine();
+    var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Examples"));
+    if (!Directory.Exists(root))
+    {
+        return string.Empty;
+    }
+
+    var files = Directory.GetFiles(root, "*.lumi", SearchOption.AllDirectories);
+    return files.FirstOrDefault(f => string.Equals(Path.GetFileNameWithoutExtension(f), scriptName, StringComparison.OrdinalIgnoreCase))
+        ?? files.FirstOrDefault(f => f.Contains(scriptName, StringComparison.OrdinalIgnoreCase))
+        ?? string.Empty;
+}
+
+static bool ExecuteScript(string source, string[] scriptArguments, IServiceProvider serviceProvider, bool clearConsole)
+{
+    if (string.IsNullOrEmpty(source))
+    {
+        return false;
+    }
+
+    var vm = new VirtualMachine { ScriptArguments = scriptArguments };
     var bytecodeGenerator = new BytecodeGenerator();
     var semanticAnalyzer = new SemanticAnalyzerType();
 
-    Console.Clear();
+    if (clearConsole)
+    {
+        Console.Clear();
+        Console.WriteLine("Result: ");
+    }
 
     try
     {
-        Console.WriteLine("Result: ");
-
         var pipeline = serviceProvider.GetRequiredService<ExecutionPipeline>();
-        pipeline.TryExecute(source, vm, bytecodeGenerator, semanticAnalyzer, Console.Out);
+        return pipeline.TryExecute(source, vm, bytecodeGenerator, semanticAnalyzer, Console.Out);
     }
     catch (Exception ex)
     {
-        Console.WriteLine(ex.ToString());
+        Console.Error.WriteLine(ex.Message);
+        return false;
     }
 }
 

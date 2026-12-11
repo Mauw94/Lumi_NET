@@ -14,7 +14,7 @@ fn makeGreeting() {
 }
 
 let greet -> makeGreeting();
-greet();                  // "hello Lumi"
+greet();                  // hello Lumi
 
 // A closure can change a captured variable, and the change is kept between calls.
 fn makeCounter() {

@@ -3,8 +3,8 @@ fn greet(name) {
     print "Hello, " + name + "!";
 }
 
-greet("Ada");             // "Hello, Ada!"
-greet("Linus");           // "Hello, Linus!"
+greet("Ada");             // Hello, Ada!
+greet("Linus");           // Hello, Linus!
 
 // `return` hands a value back to the caller.
 fn add(a, b) {

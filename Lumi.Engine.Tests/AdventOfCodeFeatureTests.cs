@@ -70,23 +70,23 @@ public sealed class AdventOfCodeFeatureTests
 
     [TestMethod]
     public void String_Indexing_Returns_Single_Character()
-        => AssertOutput("let s -> \"roygbv\"; print s[2]; print s[2] == \"y\";", "\"y\"", "True");
+        => AssertOutput("let s -> \"roygbv\"; print s[2]; print s[2] == \"y\";", "y", "True");
 
     [TestMethod]
     [DataRow("print \"abc\".length();", "3")]
     [DataRow("print \" 42 \".toInt() + 1;", "43")]
     [DataRow("print \"-7\".toInt();", "-7")]
-    [DataRow("print \"  x \".trim();", "\"x\"")]
+    [DataRow("print \"  x \".trim();", "x")]
     [DataRow("print \"a,b,,c\".split(\",\");", "[\"a\", \"b\", \"\", \"c\"]")]
     [DataRow("print \"1   2  3\".split(\"\");", "[\"1\", \"2\", \"3\"]")]
     [DataRow("print \"ab\".chars();", "[\"a\", \"b\"]")]
     [DataRow("print \"roygbv\".indexOf(\"g\");", "3")]
     [DataRow("print \"roygbv\".indexOf(\"x\");", "-1")]
-    [DataRow("print \"abcdef\".substring(1, 3);", "\"bc\"")]
+    [DataRow("print \"abcdef\".substring(1, 3);", "bc")]
     [DataRow("print \"abc\".contains(\"bc\");", "True")]
     [DataRow("print \"abc\".startsWith(\"ab\");", "True")]
     [DataRow("print \"abc\".endsWith(\"ab\");", "False")]
-    [DataRow("print \"a-b-c\".replace(\"-\", \"+\");", "\"a+b+c\"")]
+    [DataRow("print \"a-b-c\".replace(\"-\", \"+\");", "a+b+c")]
     public void String_Methods(string source, string expected)
         => AssertOutput(source, expected);
 
@@ -144,7 +144,7 @@ public sealed class AdventOfCodeFeatureTests
     [DataRow("print [1, 2, 3].sum();", "6")]
     [DataRow("print [4, 9, 2].min();", "2")]
     [DataRow("print [4, 9, 2].max();", "9")]
-    [DataRow("print [1, 2, 3].join(\",\");", "\"1,2,3\"")]
+    [DataRow("print [1, 2, 3].join(\",\");", "1,2,3")]
     [DataRow("print [5, 6, 7].indexOf(6);", "1")]
     [DataRow("let xs -> [5, 6, 7]; print xs.removeAt(0); print xs;", "5\n[6, 7]")]
     [DataRow("print [\"a\", \"b\"].contains(\"b\");", "True")]
@@ -261,7 +261,7 @@ public sealed class AdventOfCodeFeatureTests
             print m[40 + 2];
             """;
 
-        AssertOutput(source, "3", "\"n\"");
+        AssertOutput(source, "3", "n");
     }
 
     [TestMethod]
@@ -287,7 +287,7 @@ public sealed class AdventOfCodeFeatureTests
             print items[4999];
             """;
 
-        AssertOutput(source, "5000", "\"item4999\"");
+        AssertOutput(source, "5000", "item4999");
     }
 
     [TestMethod]
