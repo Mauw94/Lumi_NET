@@ -1,0 +1,39 @@
+// Advent of Code 2026, day 2, part 2.
+// Input: a program of colour letters (r, o, y, g, b, v).
+// The letters may be rearranged: before every move, the robot takes the remaining letter
+// that moves it the furthest (same colour = 6, the colour just behind it = 5, and so on).
+// Answer: the total distance of that rearranged program.
+//
+// Put your puzzle input in Examples/aoc2026/input/day02.txt (inputs are git-ignored).
+
+let track -> "roygbv";
+let program -> File.readText("Examples/aoc2026/input/day02.txt").trim();
+
+// How many letters of each colour are left, indexed by track position.
+let remaining -> [0, 0, 0, 0, 0, 0];
+var left -> 0;
+
+for i in 0 to program.length() - 1 {
+    let colour -> track.indexOf(program[i]);
+    if (colour < 0) { continue; } // skip newlines or other characters
+    remaining[colour] += 1;
+    left += 1;
+}
+
+var position -> 0; // index into the track, 0 = red
+var total -> 0;
+
+while (left > 0) {
+    // Try the longest move first: distance d lands on colour (position + d) % 6.
+    var distance -> 6;
+    while (remaining[(position + distance) % 6] == 0) {
+        distance -= 1;
+    }
+
+    position = (position + distance) % 6;
+    remaining[position] -= 1;
+    left -= 1;
+    total += distance;
+}
+
+print total;

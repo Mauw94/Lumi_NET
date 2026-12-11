@@ -1,0 +1,56 @@
+// Advent of Code 2026, day 3, part 2.
+// Input: a grid of trees (#) and bare ground (.).
+// Answer: the number of squares, at ANY rotation, whose four corners are all trees.
+//
+// Every square has exactly one edge p1 -> p2 that points right-and-not-up
+// (dx > 0, dy >= 0 in row/column terms). Walking the trees in reading order and
+// pairing each tree only with later trees gives us each such edge once; the other two
+// corners are that edge turned 90 degrees: p1 + (dx, -dy) and p2 + (dx, -dy).
+//
+// Put your puzzle input in Examples/aoc2026/input/day03.txt (inputs are git-ignored).
+
+let grid -> File.readLines("Examples/aoc2026/input/day03.txt");
+let rows -> grid.length();
+let cols -> grid[0].length();
+
+// Flat 0/1 lookup (row * cols + col) plus the tree positions in reading order.
+let isTree -> [];
+let treeRows -> [];
+let treeCols -> [];
+
+for r in 0 to rows - 1 {
+    for c in 0 to cols - 1 {
+        if (grid[r][c] == "#") {
+            isTree.add(1);
+            treeRows.add(r);
+            treeCols.add(c);
+        } else {
+            isTree.add(0);
+        }
+    }
+}
+
+let trees -> treeRows.length();
+var squares -> 0;
+
+for i in 0 to trees - 1 {
+    let r1 -> treeRows[i];
+    let c1 -> treeCols[i];
+
+    for j in i + 1 to trees - 1 {
+        // Later trees are never above p1, so dy >= 0 already holds.
+        let dx -> treeCols[j] - c1;
+        if (dx <= 0) { continue; }
+        let dy -> treeRows[j] - r1;
+
+        // Corners three and four: p1 + (dx, -dy) and p2 + (dx, -dy).
+        let r3 -> r1 + dx;
+        let c3 -> c1 - dy;
+        if (r3 + dy >= rows || c3 < 0) { continue; }
+        if (isTree[r3 * cols + c3] == 1 && isTree[(r3 + dy) * cols + c3 + dx] == 1) {
+            squares += 1;
+        }
+    }
+}
+
+print squares;
