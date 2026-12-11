@@ -4,6 +4,9 @@ namespace Lumi.StdLib;
 /// Provides a registry of standard library globals and methods, allowing lookup by name. 
 /// This includes prelude globals (like "File") and their associated methods, as well as array methods. 
 /// The registry is used by the VM to resolve method calls on native objects and arrays at runtime.
+/// NOTE: 
+/// Prelude methods are called on a global name that's always available without import. (File.readLines(), Map.create(), Set.from(),..).
+/// Value methods are called on a value you hold (x.sort(), line.split(","), seen.has(p),..).
 /// </summary>
 public static class StandardLibraryRegistry
 {
