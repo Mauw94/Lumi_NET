@@ -1,4 +1,22 @@
-let items: list -> [1, 2, 3, 4, 5];
-print items;
-items.add(1);
-print items;
+// Adding and removing list items.
+let queue -> ["a", "b"];
+
+// add appends at the end and returns the list, so calls can be chained.
+queue.add("c").add("d");
+print queue;              // ["a", "b", "c", "d"]
+
+// removeAt removes the item at a position and returns it.
+print queue.removeAt(0);  // "a"
+print queue;              // ["b", "c", "d"]
+
+// remove deletes the first item equal to the value and says whether it found one.
+print queue.remove("c");  // True
+print queue.remove("x");  // False
+print queue;              // ["b", "d"]
+
+// Build a list in a loop by starting empty and adding to it.
+let squares -> [];
+for i in 1 to 5 {
+    squares.add(i * i);
+}
+print squares;            // [1, 4, 9, 16, 25]

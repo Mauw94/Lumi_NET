@@ -16,6 +16,36 @@ public sealed class ParserTests
     }
 
     [TestMethod]
+    public void ForIn_WithoutTo_ParsesAsForEach()
+    {
+        var program = ParseProgram("for x in items { print x; }");
+
+        var forEach = Assert.IsInstanceOfType<ForEachStatement>(program.Body[0]);
+        Assert.AreEqual("x", ((IdentifierNode)forEach.Iterator).Name);
+        Assert.AreEqual("items", ((IdentifierNode)forEach.Iterable).Name);
+    }
+
+    [TestMethod]
+    public void ForIn_WithTo_StillParsesAsRangeFor()
+    {
+        var program = ParseProgram("for i in 0 to 3 { print i; }");
+
+        Assert.IsInstanceOfType<ForStatement>(program.Body[0]);
+    }
+
+    [TestMethod]
+    public void Parentheses_WithACommaMakeATuple_WithoutOneGroup()
+    {
+        var program = ParseProgram("print (1, 2 + 3); print (1 + 2) * 3;");
+
+        var tuple = Assert.IsInstanceOfType<TupleLiteral>(((PrintStatement)program.Body[0]).Argument);
+        Assert.HasCount(2, tuple.Elements);
+        Assert.IsInstanceOfType<BinaryExpression>(tuple.Elements[1]);
+
+        Assert.IsInstanceOfType<BinaryExpression>(((PrintStatement)program.Body[1]).Argument);
+    }
+
+    [TestMethod]
     public void Test_Binary_Expression_Parsing()
     {
         var source = "print 1 + 2 * 3;";

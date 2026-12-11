@@ -1,5 +1,4 @@
-let a -> [1, 2, 3];
-
+// A struct field can refer to a list. The struct and the outside variable then share that list.
 struct Container {
     items: list;
 
@@ -8,5 +7,13 @@ struct Container {
     }
 }
 
-let c -> new Container(items: a);
-c.printItems();
+let shared -> [1, 2, 3];
+let box -> new Container(items: shared);
+box.printItems();         // [1, 2, 3]
+
+// Adding through the outside variable is visible through the struct, and the other way round.
+shared.add(4);
+box.printItems();         // [1, 2, 3, 4]
+
+box.items.add(5);
+print shared;             // [1, 2, 3, 4, 5]

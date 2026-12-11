@@ -1,6 +1,17 @@
-fn compute(x) { 
-	let r -> x + 10; 
-	print r; 
+// Functions: declared with `fn`, called by name with arguments in parentheses.
+fn greet(name) {
+    print "Hello, " + name + "!";
 }
 
-compute(11); // Prints 21
+greet("Ada");             // "Hello, Ada!"
+greet("Linus");           // "Hello, Linus!"
+
+// `return` hands a value back to the caller.
+fn add(a, b) {
+    return a + b;
+}
+
+print add(2, 3);          // 5
+print add(add(1, 2), 10); // 13: calls can be nested
+
+// A function without `return` gives back nothing; use it for its effect, like greet above.

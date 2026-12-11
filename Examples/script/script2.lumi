@@ -1,12 +1,20 @@
+// Filtering a typed list of structs: keep the items that match a condition.
 struct Car {
-    tyres: int;
     brand: str;
+    year: int;
 }
 
 let cars: list<Car> -> [];
+cars.add(new Car("BMW", 2015));
+cars.add(new Car("Volkswagen", 2021));
+cars.add(new Car("Volvo", 2023));
 
-cars.add(new Car(4, "BMW"));
-cars.add(new Car(4, "Volkswagen"));
+let recent -> [];
+for car in cars {
+    if (car.year >= 2020) {
+        recent.add(car.brand);
+    }
+}
 
-print cars;
-print cars[0].tyres * 2;
+print recent;             // ["Volkswagen", "Volvo"]
+print cars[0].year + 10;  // 2025

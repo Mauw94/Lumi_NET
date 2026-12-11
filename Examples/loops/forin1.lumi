@@ -1,0 +1,24 @@
+// for-in walks the items of a collection.
+for n in [10, 20, 30] {
+    print n;
+}
+
+// Strings give one character at a time.
+for letter in "abc" {
+    print letter;
+}
+
+// Maps give their keys; sets and tuples give their items.
+let ages -> Map.create();
+ages["Ada"] = 36;
+ages["Linus"] = 28;
+for name in ages {
+    print name + " is " + ages[name];
+}
+
+// break and continue work as in other loops.
+for n in [1, 2, 3, 4, 5] {
+    if (n == 2) { continue; }
+    if (n == 4) { break; }
+    print n;              // 1, then 3
+}

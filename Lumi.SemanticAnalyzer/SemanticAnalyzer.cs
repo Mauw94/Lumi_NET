@@ -99,6 +99,10 @@ public sealed class SemanticAnalyzer
                 VisitForStatement(forStmt);
                 break;
 
+            case ForEachStatement forEachStmt:
+                VisitForEachStatement(forEachStmt);
+                break;
+
             case WhileStatement whileStmt:
                 VisitWhileStatement(whileStmt);
                 break;
@@ -141,6 +145,11 @@ public sealed class SemanticAnalyzer
 
             case ArrayLiteral arrayLiteral:
                 VisitArrayLiteral(arrayLiteral);
+                break;
+
+            case TupleLiteral tupleLiteral:
+                foreach (var element in tupleLiteral.Elements)
+                    Visit(element);
                 break;
 
             case IndexExpression indexExpr:
@@ -376,6 +385,31 @@ public sealed class SemanticAnalyzer
         _scopes.ExitScope();
     }
 
+    private void VisitForEachStatement(ForEachStatement forEachStmt)
+    {
+        if (forEachStmt.Iterator is not IdentifierNode iteratorName)
+            throw SemanticAnalyzerError.InvalidAssignmentTarget();
+
+        // The iterable is evaluated before the loop variable exists.
+        Visit(forEachStmt.Iterable);
+
+        var iterableType = InferType(forEachStmt.Iterable);
+        if (iterableType is TypeKind.Int or TypeKind.Boolean or TypeKind.Struct or TypeKind.Function or TypeKind.NativeObject)
+            throw SemanticAnalyzerError.NotIterable(iterableType);
+
+        _scopes.EnterScope();
+
+        // Iterating a string gives one-character strings; other element types aren't tracked.
+        var elementType = iterableType == TypeKind.String ? TypeKind.String : TypeKind.Unknown;
+        _scopes.RegisterSymbol(new Symbol(iteratorName.Name, SymbolKind.Variable, elementType));
+
+        _loopDepth++;
+        Visit(forEachStmt.Body);
+        _loopDepth--;
+
+        _scopes.ExitScope();
+    }
+
     private void VisitWhileStatement(WhileStatement whileStmt)
     {
         if (whileStmt.Condition is not null)
@@ -455,6 +489,9 @@ public sealed class SemanticAnalyzer
             Visit(assignExpr.Right);
 
             var targetType = InferType(indexAssignment.Object);
+            if (targetType == TypeKind.Tuple)
+                throw SemanticAnalyzerError.TupleIsImmutable();
+
             if (targetType is not (TypeKind.Array or TypeKind.Map or TypeKind.Unknown))
                 throw SemanticAnalyzerError.InvalidAssignmentTarget();
 
@@ -657,6 +694,26 @@ public sealed class SemanticAnalyzer
             return;
         }
 
+        if (objectType == TypeKind.Set)
+        {
+            if (!StandardLibraryRegistry.TryGetSetMethod(memberExpr.Property.Name, out var descriptor) || descriptor is null)
+                throw SemanticAnalyzerError.UnknownSetMethod(memberExpr.Property.Name);
+
+            ValidateMethodArguments("set", memberExpr.Property.Name, descriptor.ParameterTypes, callExpr.Arguments);
+
+            return;
+        }
+
+        if (objectType == TypeKind.Tuple)
+        {
+            if (!StandardLibraryRegistry.TryGetTupleMethod(memberExpr.Property.Name, out var descriptor) || descriptor is null)
+                throw SemanticAnalyzerError.UnknownTupleMethod(memberExpr.Property.Name);
+
+            ValidateMethodArguments("tuple", memberExpr.Property.Name, descriptor.ParameterTypes, callExpr.Arguments);
+
+            return;
+        }
+
         // The receiver's type isn't known statically (e.g. a function parameter or a list element),
         // so the method is resolved at runtime.
         if (objectType == TypeKind.Unknown)
@@ -791,6 +848,8 @@ public sealed class SemanticAnalyzer
             "bool" or "boolean" => TypeKind.Boolean,
             "list" or "array" => TypeKind.Array,
             "map" => TypeKind.Map,
+            "set" => TypeKind.Set,
+            "tuple" => TypeKind.Tuple,
             _ => TypeKind.Unknown,
         };
 
@@ -880,6 +939,7 @@ public sealed class SemanticAnalyzer
             StringNode => (TypeKind.String, null),
             BooleanNode => (TypeKind.Boolean, null),
             ArrayLiteral => (TypeKind.Array, null),
+            TupleLiteral => (TypeKind.Tuple, null),
             BinaryExpression binaryExpression => InferBinaryExpressionType(binaryExpression),
             LogicalExpression => (TypeKind.Boolean, null),
             UnaryExpression unaryExpression => unaryExpression.Operator == "!" ? (TypeKind.Boolean, null) : (TypeKind.Int, null),
@@ -939,6 +999,20 @@ public sealed class SemanticAnalyzer
             && mapMethod is not null)
         {
             return ToSemanticType(mapMethod.ReturnType);
+        }
+
+        if (objectType == TypeKind.Set
+            && StandardLibraryRegistry.TryGetSetMethod(memberExpression.Property.Name, out var setMethod)
+            && setMethod is not null)
+        {
+            return ToSemanticType(setMethod.ReturnType);
+        }
+
+        if (objectType == TypeKind.Tuple
+            && StandardLibraryRegistry.TryGetTupleMethod(memberExpression.Property.Name, out var tupleMethod)
+            && tupleMethod is not null)
+        {
+            return ToSemanticType(tupleMethod.ReturnType);
         }
 
         if (objectType == TypeKind.NativeObject
@@ -1023,6 +1097,8 @@ public sealed class SemanticAnalyzer
             StdLibValueType.Boolean => (TypeKind.Boolean, null),
             StdLibValueType.Array => (TypeKind.Array, null),
             StdLibValueType.Map => (TypeKind.Map, null),
+            StdLibValueType.Set => (TypeKind.Set, null),
+            StdLibValueType.Tuple => (TypeKind.Tuple, null),
             StdLibValueType.NativeObject => (TypeKind.NativeObject, descriptor.Name),
             StdLibValueType.Undefined => (TypeKind.Undefined, null),
             _ => (TypeKind.Unknown, null)

@@ -1,0 +1,28 @@
+// A set of (row, col) tuples to remember visited cells:
+// count the cells reachable from the top-left corner without crossing a wall (#).
+let maze -> [
+    "..#.",
+    ".##.",
+    "....",
+    "#.#."
+];
+
+let seen -> Set.create();
+let queue -> [(0, 0)];
+seen.add((0, 0));
+
+// The queue grows while we walk it, and for-in keeps going until it reaches the end.
+for cell in queue {
+    for d in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+        let r -> cell[0] + d[0];
+        let c -> cell[1] + d[1];
+
+        if (r < 0 || c < 0 || r >= maze.length() || c >= maze[0].length()) { continue; }
+        if (maze[r][c] == "#" || seen.has((r, c))) { continue; }
+
+        seen.add((r, c));
+        queue.add((r, c));
+    }
+}
+
+print seen.length();      // 11

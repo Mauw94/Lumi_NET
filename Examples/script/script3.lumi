@@ -1,31 +1,35 @@
+// A small end-to-end script: move points, save them to a file, read the file back and clean up.
 struct Point {
     x: int;
     y: int;
 
     fn move(dx, dy) {
-        this.x = this.x + dx;
-        this.y = this.y + dy;
+        this.x += dx;
+        this.y += dy;
     }
 }
 
-let points: list -> [];
-
-for i in 0 to 99 step 1 {
-    points.add(new Point(x: i, y: i));
+let points -> [];
+for i in 0 to 4 {
+    points.add(new Point(x: i, y: i * 2));
 }
 
-for i in 0 to points.length() - 1 {
-    let p: Point -> points[i];
+// Move every point and write it as one "x,y" line.
+let lines -> [];
+for p in points {
     p.move(1, 1);
-    File.appendText("point.txt", "xoxo");
+    lines.add(p.x + "," + p.y);
 }
 
-for i in points.length() - 1 to 0 step -1 {
-    points.remove(points[i]);
-}
+let path -> "points-example.txt";
+File.writeLines(path, lines);
 
-let content -> File.readLines("point.txt");
-
-for i in 0 to content.length() - 1 {
-    print content[i];
+// Read the file again and add up the x values.
+var sumX -> 0;
+for line in File.readLines(path) {
+    let parts -> line.split(",");
+    sumX += parts[0].toInt();
 }
+print sumX;               // 15: 1 + 2 + 3 + 4 + 5
+
+File.delete(path);        // don't leave the file behind

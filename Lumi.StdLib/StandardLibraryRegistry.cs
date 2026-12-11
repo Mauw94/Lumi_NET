@@ -10,6 +10,7 @@ public static class StandardLibraryRegistry
     public const string FilePreludeName = "File";
     public const string MapPreludeName = "Map";
     public const string MathPreludeName = "Math";
+    public const string SetPreludeName = "Set";
 
     /// <summary>
     /// Set of globals automatically available in the standard library by default (no import needed), keyed by their name. 
@@ -21,6 +22,7 @@ public static class StandardLibraryRegistry
             [FilePreludeName] = new(FilePreludeName, StdLibTypeDescriptor.NativeObject(FilePreludeName)),
             [MapPreludeName] = new(MapPreludeName, StdLibTypeDescriptor.NativeObject(MapPreludeName)),
             [MathPreludeName] = new(MathPreludeName, StdLibTypeDescriptor.NativeObject(MathPreludeName)),
+            [SetPreludeName] = new(SetPreludeName, StdLibTypeDescriptor.NativeObject(SetPreludeName)),
         };
 
     // NOTE: will this be available in the prelude or do we want an import for this?
@@ -89,6 +91,29 @@ public static class StandardLibraryRegistry
         };
 
     /// <summary>
+    /// Methods available on set values created with <c>Set.create()</c> or <c>Set.from(list)</c>.
+    /// </summary>
+    private static readonly Dictionary<string, StdLibMethodDescriptor> SetMethods
+        = new(StringComparer.Ordinal)
+        {
+            [StdLibConstants.SetMethods.Add] = new([StdLibTypeDescriptor.Unknown()], StdLibTypeDescriptor.Set()),
+            [StdLibConstants.SetMethods.Has] = new([StdLibTypeDescriptor.Unknown()], StdLibTypeDescriptor.Boolean()),
+            [StdLibConstants.SetMethods.Contains] = new([StdLibTypeDescriptor.Unknown()], StdLibTypeDescriptor.Boolean()),
+            [StdLibConstants.SetMethods.Remove] = new([StdLibTypeDescriptor.Unknown()], StdLibTypeDescriptor.Boolean()),
+            [StdLibConstants.SetMethods.Length] = new([], StdLibTypeDescriptor.Int()),
+            [StdLibConstants.SetMethods.Values] = new([], StdLibTypeDescriptor.Array()),
+        };
+
+    /// <summary>
+    /// Methods available on tuples such as <c>(row, col)</c>.
+    /// </summary>
+    private static readonly Dictionary<string, StdLibMethodDescriptor> TupleMethods
+        = new(StringComparer.Ordinal)
+        {
+            [StdLibConstants.TupleMethods.Length] = new([], StdLibTypeDescriptor.Int()),
+        };
+
+    /// <summary>
     /// Provides a mapping of prelude names to their corresponding standard library method descriptors.
     /// </summary>
     /// <remarks><see cref="Dictionary{TKey, TValue}"/>
@@ -111,6 +136,11 @@ public static class StandardLibraryRegistry
             [MapPreludeName] = new Dictionary<string, StdLibMethodDescriptor>(StringComparer.Ordinal)
             {
                 [StdLibConstants.MapPreludeMethods.Create] = new([], StdLibTypeDescriptor.Map()),
+            },
+            [SetPreludeName] = new Dictionary<string, StdLibMethodDescriptor>(StringComparer.Ordinal)
+            {
+                [StdLibConstants.SetPreludeMethods.Create] = new([], StdLibTypeDescriptor.Set()),
+                [StdLibConstants.SetPreludeMethods.From] = new([StdLibTypeDescriptor.Unknown()], StdLibTypeDescriptor.Set()),
             },
             [MathPreludeName] = new Dictionary<string, StdLibMethodDescriptor>(StringComparer.Ordinal)
             {
@@ -137,6 +167,12 @@ public static class StandardLibraryRegistry
 
     public static bool TryGetMapMethod(string methodName, out StdLibMethodDescriptor? descriptor)
         => MapMethods.TryGetValue(methodName, out descriptor);
+
+    public static bool TryGetSetMethod(string methodName, out StdLibMethodDescriptor? descriptor)
+        => SetMethods.TryGetValue(methodName, out descriptor);
+
+    public static bool TryGetTupleMethod(string methodName, out StdLibMethodDescriptor? descriptor)
+        => TupleMethods.TryGetValue(methodName, out descriptor);
 
     public static bool TryGetPreludeMethod(string preludeName, string methodName, out StdLibMethodDescriptor? descriptor)
     {

@@ -100,4 +100,7 @@ public readonly struct Instruction
     public static Instruction LoadCapture(int captureIndex) => new(InstructionKind.LoadCapture, captureIndex);
     public static Instruction StoreCapture(int captureIndex) => new(InstructionKind.StoreCapture, captureIndex);
     public static Instruction CallValue(int argumentCount) => new(InstructionKind.CallValue, argumentCount);
+    public static Instruction MakeTuple(int elementCount) => new(InstructionKind.MakeTuple, elementCount);
+    public static Instruction ToIterable() => new(InstructionKind.ToIterable);
+    public static Instruction Length() => new(InstructionKind.Length);
 }

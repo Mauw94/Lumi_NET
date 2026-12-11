@@ -13,6 +13,8 @@ public readonly record struct StdLibTypeDescriptor(StdLibValueType Kind, string?
     public static StdLibTypeDescriptor Boolean() => new(StdLibValueType.Boolean);
     public static StdLibTypeDescriptor Array() => new(StdLibValueType.Array);
     public static StdLibTypeDescriptor Map() => new(StdLibValueType.Map);
+    public static StdLibTypeDescriptor Set() => new(StdLibValueType.Set);
+    public static StdLibTypeDescriptor Tuple() => new(StdLibValueType.Tuple);
     public static StdLibTypeDescriptor Undefined() => new(StdLibValueType.Undefined);
     public static StdLibTypeDescriptor NativeObject(string name) => new(StdLibValueType.NativeObject, name);
 }

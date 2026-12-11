@@ -10,44 +10,34 @@
 // Put your puzzle input in Examples/aoc2026/input/day03.txt (inputs are git-ignored).
 
 let grid -> File.readLines("Examples/aoc2026/input/day03.txt");
-let rows -> grid.length();
-let cols -> grid[0].length();
 
-// Flat 0/1 lookup (row * cols + col) plus the tree positions in reading order.
-let isTree -> [];
-let treeRows -> [];
-let treeCols -> [];
+// Tree positions as (row, col) tuples, in reading order, plus a set for fast lookups.
+let trees -> [];
+let isTree -> Set.create();
 
-for r in 0 to rows - 1 {
-    for c in 0 to cols - 1 {
+for r in 0 to grid.length() - 1 {
+    for c in 0 to grid[r].length() - 1 {
         if (grid[r][c] == "#") {
-            isTree.add(1);
-            treeRows.add(r);
-            treeCols.add(c);
-        } else {
-            isTree.add(0);
+            trees.add((r, c));
+            isTree.add((r, c));
         }
     }
 }
 
-let trees -> treeRows.length();
 var squares -> 0;
 
-for i in 0 to trees - 1 {
-    let r1 -> treeRows[i];
-    let c1 -> treeCols[i];
+for i in 0 to trees.length() - 1 {
+    let p1 -> trees[i];
 
-    for j in i + 1 to trees - 1 {
+    for j in i + 1 to trees.length() - 1 {
         // Later trees are never above p1, so dy >= 0 already holds.
-        let dx -> treeCols[j] - c1;
+        let p2 -> trees[j];
+        let dx -> p2[1] - p1[1];
         if (dx <= 0) { continue; }
-        let dy -> treeRows[j] - r1;
+        let dy -> p2[0] - p1[0];
 
-        // Corners three and four: p1 + (dx, -dy) and p2 + (dx, -dy).
-        let r3 -> r1 + dx;
-        let c3 -> c1 - dy;
-        if (r3 + dy >= rows || c3 < 0) { continue; }
-        if (isTree[r3 * cols + c3] == 1 && isTree[(r3 + dy) * cols + c3 + dx] == 1) {
+        // Corners off the grid are simply not in the set, so no bounds checks are needed.
+        if (isTree.has((p1[0] + dx, p1[1] - dy)) && isTree.has((p2[0] + dx, p2[1] - dy))) {
             squares += 1;
         }
     }

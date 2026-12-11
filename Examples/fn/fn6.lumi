@@ -1,14 +1,24 @@
-struct Person {
-    name: str -> "Harry";
-    age: int -> 275;
+// Default field values and methods together: a struct that starts in a known state.
+struct Player {
+    name: str -> "Player 1";
+    health: int -> 100;
 
-    fn increaseAge(amount) {
-        this.age = this.age + amount;
+    fn takeDamage(amount) {
+        this.health = Math.max(this.health - amount, 0);
+    }
+
+    fn isAlive() {
+        return this.health > 0;
     }
 }
 
-let p: Person -> new Person();
-p.increaseAge(2);
+let p: Player -> new Player();
+print p.name;             // "Player 1"
 
-print p.name;
-print p.age;
+p.takeDamage(30);
+print p.health;           // 70
+print p.isAlive();        // True
+
+p.takeDamage(500);
+print p.health;           // 0: never below zero
+print p.isAlive();        // False

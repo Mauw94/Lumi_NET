@@ -45,6 +45,21 @@ public static class StdLibConstants
         public const string Length = "length";
     }
 
+    public static class SetMethods
+    {
+        public const string Add = "add";
+        public const string Has = "has";
+        public const string Contains = "contains";
+        public const string Remove = "remove";
+        public const string Length = "length";
+        public const string Values = "values";
+    }
+
+    public static class TupleMethods
+    {
+        public const string Length = "length";
+    }
+
     public static class FilePreludeMethods
     {
         public const string Create = "create";
@@ -59,6 +74,12 @@ public static class StdLibConstants
     public static class MapPreludeMethods
     {
         public const string Create = "create";
+    }
+
+    public static class SetPreludeMethods
+    {
+        public const string Create = "create";
+        public const string From = "from";
     }
 
     public static class MathPreludeMethods

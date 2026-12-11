@@ -1,13 +1,19 @@
-struct Person {
-    age: int;
+// Creating structs: positional arguments, named arguments and default field values.
+struct Dog {
     name: str;
+    breed: str;
+    age: int -> 1;        // used when no age is given
 }
 
-let person: Person -> new Person(1, "test");
-person.age = 5;
-print person.age;
+// Positional arguments fill the fields in declaration order.
+let rex -> new Dog("Rex", "German shepherd", 4);
+print rex;                // {name: "Rex", breed: "German shepherd", age: 4}
 
-if (person.name == "test") {
-    let b -> person.age;
-    print b * 7.25;
-}
+// Named arguments can come in any order.
+let bella -> new Dog(breed: "Beagle", name: "Bella");
+print bella.age;          // 1: the default
+
+// Struct values are compared by reference: two dogs with the same fields are still two dogs.
+let rex2 -> new Dog("Rex", "German shepherd", 4);
+print rex == rex2;        // False
+print rex == rex;         // True

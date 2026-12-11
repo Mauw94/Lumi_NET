@@ -1,6 +1,21 @@
-let a: list -> [1,2,3];
-let b: list;
-b = a;
-b.add(4); // pointer to a so a is also modified
+// Lists, maps, sets and structs live on the heap: a variable holds a reference to them, not a copy.
+let a -> [1, 2, 3];
+let b -> a;               // b refers to the same list as a
 
-print a;
+b.add(4);
+print a;                  // [1, 2, 3, 4]: changed through b
+
+// To get an independent list, copy the items into a new one.
+let copy -> [];
+for item in a {
+    copy.add(item);
+}
+copy.add(5);
+print a;                  // [1, 2, 3, 4]
+print copy;               // [1, 2, 3, 4, 5]
+
+// Numbers, booleans and strings behave like values: changing one variable never changes another.
+var x -> 1;
+var y -> x;
+y += 1;
+print x;                  // 1

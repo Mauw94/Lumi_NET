@@ -1,15 +1,22 @@
+// A list of structs: build it in a loop, then read and summarise it.
 struct Car {
     tyres: int;
     brand: str;
     model: str;
 }
 
-let cars: list -> [];
+let brands -> ["Mercedes", "BMW", "Volvo"];
+let cars -> [];
 
-for i in 0 to 9 {
-    let c: Car -> new Car(4, "Merc", "S Class");
-    cars.add(c);
+for brand in brands {
+    cars.add(new Car(4, brand, "Estate"));
 }
 
-print cars[0];
-print cars.length();
+print cars.length();      // 3
+print cars[0];            // {tyres: 4, brand: "Mercedes", model: "Estate"}
+
+var tyres -> 0;
+for car in cars {
+    tyres += car.tyres;
+}
+print tyres;              // 12
