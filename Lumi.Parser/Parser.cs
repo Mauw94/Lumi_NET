@@ -197,11 +197,24 @@ public sealed class Parser
         get
         {
             // for i in 1 to 10 step 5 { }
+            // for x in items { }
             Advance();
             var id = ParseIdentifier;
 
             ExpectKeyword("in");
             var start = ParseExpression();
+
+            if (!CheckKeyword("to"))
+            {
+                var foreachBody = ParseStatement();
+                return new ForEachStatement
+                {
+                    Iterator = id,
+                    Iterable = start,
+                    Body = foreachBody,
+                    Span = CreateSpanFromTokens()
+                };
+            }
 
             ExpectKeyword("to");
             var end = ParseExpression();
@@ -851,11 +864,24 @@ public sealed class Parser
 
             case TokenKind.LeftParen:
                 {
-                    // Parenthesized expression, e.g. (a + b) * c
+                    // Parenthesized expression, e.g. (a + b) * c, or a tuple, e.g. (row, col)
                     Advance();
                     var inner = ParseExpression();
+                    if (!Check(TokenKind.Comma))
+                    {
+                        Expect(TokenKind.RightParen);
+                        return inner;
+                    }
+
+                    var items = new List<Node> { inner };
+                    while (Check(TokenKind.Comma))
+                    {
+                        Advance();
+                        items.Add(ParseExpression());
+                    }
+
                     Expect(TokenKind.RightParen);
-                    return inner;
+                    return new TupleLiteral { Elements = items, Span = CreateSpanFromTokens() };
                 }
 
             case TokenKind.Number:

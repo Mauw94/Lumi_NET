@@ -143,6 +143,17 @@ public class ForStatement : Node
     public required Node Body { get; set; }
 }
 
+/// <summary>
+/// <c>for x in items { ... }</c>: runs the body once per element of a list, character of a string,
+/// key of a map, element of a set or item of a tuple.
+/// </summary>
+public class ForEachStatement : Node
+{
+    public required Node Iterator { get; set; }
+    public required Node Iterable { get; set; }
+    public required Node Body { get; set; }
+}
+
 public class ReturnStatement : Node
 {
     public Node? Argument { get; set; }
@@ -164,6 +175,15 @@ public class ContinueStatement : Node
 
 // Literals and misc
 public class ArrayLiteral : Node
+{
+    public List<Node> Elements { get; set; } = [];
+}
+
+/// <summary>
+/// <c>(a, b, ...)</c> with at least two items: an immutable tuple. Equal tuples compare equal,
+/// so they work as map keys and set elements.
+/// </summary>
+public class TupleLiteral : Node
 {
     public List<Node> Elements { get; set; } = [];
 }

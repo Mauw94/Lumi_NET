@@ -1,5 +1,15 @@
-let sum -> 0;
-for i in 1 to 3 { 
-	sum = sum + i; 
+// Accumulating results in a loop.
+var sum -> 0;
+for i in 1 to 100 {
+    sum += i;
 }
-print sum; // Should be 6
+print sum;                // 5050
+
+// Nested loops: a small multiplication table, one line per row.
+for row in 1 to 3 {
+    let cells -> [];
+    for col in 1 to 3 {
+        cells.add(row * col);
+    }
+    print cells.join(" ");        // "1 2 3", "2 4 6", "3 6 9"
+}

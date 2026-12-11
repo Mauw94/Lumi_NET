@@ -14,11 +14,24 @@ namespace Lumi.VM;
 public sealed class VirtualMachine
 {
     private const int InitialVariableCapacity = 256;
-    private const int MaxStackSize = 1024;
+    private const int InitialStackSize = 1024;
 
-    // Evaluation stack, fixed-size array with top pointer.
-    private readonly Value[] _stack = new Value[MaxStackSize];
+    /// <summary>
+    /// The deepest chain of nested calls a program may make before it stops with a stack overflow error
+    /// (instead of using memory until the process dies on runaway recursion).
+    /// </summary>
+    internal const int MaxCallDepth = 200_000;
+
+    // Evaluation stack: an array with a top pointer. The interpreter loop pushes without a bounds check of its own;
+    // instead the array always keeps _stackReserve free slots above the stack top of the running function
+    // (see EnsureStackReserve), and grows when a call would leave less than that.
+    private Value[] _stack = new Value[InitialStackSize];
     private int _stackTop;
+
+    // Free stack slots one function needs at most. Codegen keeps the stack balanced, so the depth at an instruction
+    // is the same every time it runs, and each instruction adds at most one value. One function can therefore never
+    // push more values than there are instructions.
+    private int _stackReserve;
 
     // Variable storage, fixed-size with count.
     private Value[] _variables = new Value[InitialVariableCapacity];
@@ -81,6 +94,8 @@ public sealed class VirtualMachine
         _callTargets = ResolveCallTargets(instructions);
         _nativeCallSites = new NativeCallSite[instructions.Count];
         _fieldCache = new FieldCacheEntry[instructions.Count];
+        _stackReserve = instructions.Count + 1;
+        EnsureStackReserve();
         _ip = _executedInstructionCount;
 
         try
@@ -356,7 +371,7 @@ public sealed class VirtualMachine
                         var target = _stack[receiverIndex];
                         var heapObject = _heap.Get<HeapObject>(target.GetRequiredHeapHandle());
 
-                        if (heapObject is HeapArrayObject or HeapStringObject or HeapMapObject or HeapNativeObject)
+                        if (heapObject is HeapArrayObject or HeapStringObject or HeapMapObject or HeapNativeObject or HeapSetObject or HeapTupleObject)
                         {
                             InvokeNativeMethod(target, heapObject, methodName, argumentCount);
                             break;
@@ -421,6 +436,18 @@ public sealed class VirtualMachine
 
                 case InstructionKind.Pop:
                     _stackTop--;
+                    break;
+
+                case InstructionKind.MakeTuple:
+                    MakeTupleFromStack(instruction.Operand);
+                    break;
+
+                case InstructionKind.ToIterable:
+                    _stack[_stackTop - 1] = ToIterable(_stack[_stackTop - 1]);
+                    break;
+
+                case InstructionKind.Length:
+                    _stack[_stackTop - 1] = Value.FromNumber(GetLength(_stack[_stackTop - 1]));
                     break;
 
                 case InstructionKind.Print:
@@ -491,6 +518,15 @@ public sealed class VirtualMachine
             case HeapMapObject mapObject:
                 return mapObject.TryGet(indexValue, out var value) ? value : Value.Undefined();
 
+            case HeapTupleObject tupleObject:
+                {
+                    var index = RequireIndex(indexValue);
+                    if (index < 0 || index >= tupleObject.Items.Length)
+                        throw VirtualMachineError.IndexOutOfRange(index, tupleObject.Items.Length);
+
+                    return tupleObject.Items[index];
+                }
+
             default:
                 throw VirtualMachineError.IndexTargetNotArray(heapObject.Kind);
         }
@@ -521,6 +557,9 @@ public sealed class VirtualMachine
             case HeapMapObject mapObject:
                 mapObject.Set(indexValue, value);
                 return;
+
+            case HeapTupleObject:
+                throw VirtualMachineError.TupleIsImmutable();
 
             default:
                 throw VirtualMachineError.IndexAssignmentNotSupported(heapObject.Kind);
@@ -557,10 +596,41 @@ public sealed class VirtualMachine
     /// <param name="environment">The closure environment for the function.</param>
     private void EnterFunction(int entryPoint, Value? environment)
     {
+        if (_callStack.Count >= MaxCallDepth)
+            throw VirtualMachineError.CallDepthExceeded(MaxCallDepth);
+
+        EnsureStackReserve();
+
         _callStack.Push(new CallFrame(ReturnAddress: _ip + 1, PreviousBasePointer: _basePointer, PreviousEnvironment: _currentEnvironment));
         _basePointer = _variableCount;
         _currentEnvironment = environment;
         _ip = entryPoint;
+    }
+
+    /// <summary>
+    /// Makes sure the evaluation stack has room for <see cref="_stackReserve"/> more values.
+    /// </summary>
+    private void EnsureStackReserve()
+    {
+        if (_stack.Length - _stackTop < _stackReserve)
+            GrowStack();
+    }
+
+    /// <summary>
+    /// Doubles the evaluation stack until <see cref="_stackReserve"/> values fit above the current top.
+    /// Kept out of line: it runs only when deep recursion outgrows the stack.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void GrowStack()
+    {
+        var newSize = (long)_stack.Length;
+        while (newSize - _stackTop < _stackReserve)
+            newSize *= 2;
+
+        if (newSize > Array.MaxLength)
+            throw VirtualMachineError.StackOverflow();
+
+        Array.Resize(ref _stack, (int)newSize);
     }
 
     /// <summary>
@@ -846,6 +916,7 @@ public sealed class VirtualMachine
                 case InstructionKind.JumpIfFalse:
                 case InstructionKind.JumpIfTrue:
                 case InstructionKind.MakeArray:
+                case InstructionKind.MakeTuple:
                 case InstructionKind.CallValue:
                 case InstructionKind.MakeClosure:
                     instruction.GetSafeIntOperand();
@@ -903,6 +974,70 @@ public sealed class VirtualMachine
         }
 
         AllocateHeapObject(new HeapArrayObject(elements), span);
+    }
+
+    /// <summary>
+    /// Pops <paramref name="count"/> values into a tuple (in source order) and pushes it. An equal tuple that is
+    /// still alive is reused, see <see cref="HeapManager.InternTuple"/>.
+    /// </summary>
+    private void MakeTupleFromStack(int count)
+    {
+        var items = new Value[count];
+        for (var i = count - 1; i >= 0; i--)
+        {
+            items[i] = _stack[--_stackTop];
+        }
+
+        EnsureHeapSpace(items);
+        _stack[_stackTop++] = Value.FromHeapObject(_heap.InternTuple(items));
+    }
+
+    /// <summary>
+    /// The value a for-in loop walks by position: lists, strings and tuples as they are,
+    /// the keys of a map or the elements of a set copied into a new list.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private Value ToIterable(Value value)
+    {
+        var heapObject = value.IsHeapAllocated() ? _heap.Get<HeapObject>(value.GetRequiredHeapHandle()) : null;
+
+        switch (heapObject)
+        {
+            case HeapArrayObject or HeapStringObject or HeapTupleObject:
+                return value;
+
+            case HeapMapObject mapObject:
+                {
+                    var keys = mapObject.Keys.ToList();
+                    return AllocateHeapValue(new HeapArrayObject(keys), [value, .. keys]);
+                }
+
+            case HeapSetObject setObject:
+                {
+                    var items = setObject.Items.ToList();
+                    return AllocateHeapValue(new HeapArrayObject(items), [value, .. items]);
+                }
+
+            default:
+                throw VirtualMachineError.NotIterable(heapObject?.Kind ?? value.Kind);
+        }
+    }
+
+    /// <summary>The number of items in a list, string, tuple, map or set.</summary>
+    private int GetLength(Value value)
+    {
+        if (!value.IsHeapAllocated())
+            throw VirtualMachineError.NotIterable(value.Kind);
+
+        return _heap.Get<HeapObject>(value.GetRequiredHeapHandle()) switch
+        {
+            HeapArrayObject array => array.Elements.Count,
+            HeapStringObject text => text.Value.Length,
+            HeapTupleObject tuple => tuple.Items.Length,
+            HeapMapObject map => map.Count,
+            HeapSetObject set => set.Count,
+            var other => throw VirtualMachineError.NotIterable(other.Kind),
+        };
     }
 
     /// <summary>

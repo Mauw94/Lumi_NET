@@ -1,10 +1,21 @@
-fn compute(n) {
-	if (n > 5) {
-		print "Greater than 5";
-	} else {
-		print "Less than or equal to 5";
-	}
+// Recursion: a function that calls itself. Every recursive function needs a case that stops.
+fn factorial(n) {
+    if (n <= 1) {
+        return 1;         // the stopping case
+    }
+    return n * factorial(n - 1);
 }
 
-compute(7);
-compute(3);
+print factorial(5);       // 120
+
+// Recursion can go deep: up to 200,000 nested calls.
+fn countDown(n) {
+    if (n == 0) {
+        return 0;
+    }
+    return 1 + countDown(n - 1);
+}
+
+print countDown(10000);   // 10000
+
+// Without a stopping case, the program ends with a "Stack overflow" error instead of hanging.

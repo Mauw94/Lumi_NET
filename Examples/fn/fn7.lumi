@@ -1,8 +1,25 @@
-struct Dog {
-    breed: str;
-    color: str;
+// Returning several values at once: return a tuple and read its items.
+fn minMax(values) {
+    var low -> values[0];
+    var high -> values[0];
+    for v in values {
+        low = Math.min(low, v);
+        high = Math.max(high, v);
+    }
+    return (low, high);
 }
 
-let a -> new Dog(color: "brown", breed: "german sheperd");
-print a.breed;
-print a.color;
+let range -> minMax([4, 9, 2, 7]);
+print range;              // (2, 9)
+print range[1] - range[0];  // 7
+
+// Functions can also build and return lists.
+fn evensUpTo(n) {
+    let evens -> [];
+    for i in 0 to n step 2 {
+        evens.add(i);
+    }
+    return evens;
+}
+
+print evensUpTo(10);      // [0, 2, 4, 6, 8, 10]

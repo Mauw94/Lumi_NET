@@ -1,2 +1,19 @@
-let items: list -> [1, 2, 3, 4, 5];
-print items;
+// Lists: ordered collections, written with square brackets.
+let numbers -> [10, 20, 30];
+print numbers;            // [10, 20, 30]
+print numbers[0];         // 10: positions start at 0
+print numbers.length();   // 3
+
+// Items can be replaced by position, also with += and friends.
+numbers[1] = 25;
+numbers[2] += 5;
+print numbers;            // [10, 25, 35]
+
+// A list can hold any mix of values, including other lists.
+let mixed -> [1, "two", true, [3, 4]];
+print mixed[1];           // "two"
+print mixed[3][0];        // 3
+
+// A type annotation is optional: `list<int>` documents what the list is for.
+let scores: list<int> -> [];
+print scores.length();    // 0

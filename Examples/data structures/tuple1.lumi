@@ -1,0 +1,18 @@
+// Tuples: fixed groups of values, written with parentheses and commas.
+let point -> (3, 4);
+print point;              // (3, 4)
+print point[0];           // 3
+print point.length();     // 2
+
+// Tuples compare by value, so a tuple built again is equal to the first one.
+print point == (3, 4);    // True
+print point == (4, 3);    // False
+
+// Items can be any value, including strings and other tuples.
+let labelled -> ("start", (0, 0));
+print labelled[1];        // (0, 0)
+print labelled[0];		  // "start"
+
+// Tuples can't be changed; build a new one instead.
+let moved -> (point[0] + 1, point[1]);
+print moved;              // (4, 4)

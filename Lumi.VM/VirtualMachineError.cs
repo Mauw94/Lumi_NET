@@ -19,6 +19,14 @@ internal sealed class VirtualMachineError(string message) : Exception(message)
 
     internal static VirtualMachineError StackOverflow() => new("Stack overflow: maximum stack size exceeded.");
 
+    internal static VirtualMachineError TupleIsImmutable() => new("Tuples cannot be changed. Build a new tuple instead.");
+
+    internal static VirtualMachineError NotIterable(ValueKind kind)
+        => new($"A for-in loop needs a list, string, map, set or tuple, not {kind}.");
+
+    internal static VirtualMachineError CallDepthExceeded(int maxDepth)
+        => new($"Stack overflow: more than {maxDepth} nested function calls. Check for recursion without a base case.");
+
     internal static VirtualMachineError InvalidPeekOffset() => new("Offset must be non-negative and less than the stack size.");
 
     internal static VirtualMachineError UnkownConstantKind(ConstantKind kind) => new($"Unknown constant kind: {kind}");
@@ -83,6 +91,8 @@ internal sealed class VirtualMachineError(string message) : Exception(message)
     internal static VirtualMachineError CaptureTargetNotCell(ValueKind kind) => new($"Captured value must be backed by a reference cell, got {kind}.");
     internal static VirtualMachineError UnknownStringMethod(string methodName) => new($"Unknown string method: {methodName}.");
     internal static VirtualMachineError UnknownMapMethod(string methodName) => new($"Unknown map method: {methodName}.");
+    internal static VirtualMachineError UnknownSetMethod(string methodName) => new($"Unknown set method: {methodName}.");
+    internal static VirtualMachineError UnknownTupleMethod(string methodName) => new($"Unknown tuple method: {methodName}.");
     internal static VirtualMachineError InvalidNumberFormat(string text) => new($"Cannot convert \"{text}\" to a number.");
     internal static VirtualMachineError InvalidIndexType(ValueKind kind) => new($"Index must be a number, got {kind}.");
     internal static VirtualMachineError IndexAssignmentNotSupported(ValueKind kind) => new($"Cannot assign by index into a value of kind {kind}.");

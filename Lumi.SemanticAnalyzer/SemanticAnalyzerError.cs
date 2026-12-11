@@ -9,6 +9,11 @@ public sealed class SemanticAnalyzerError(string message) : Exception(message)
     public static SemanticAnalyzerError LoopControlOutsideLoop(string keyword) => new($"'{keyword}' can only be used inside a loop");
     public static SemanticAnalyzerError UnknownStringMethod(string methodName) => new($"Unknown string method: '{methodName}'");
     public static SemanticAnalyzerError UnknownMapMethod(string methodName) => new($"Unknown map method: '{methodName}'");
+    public static SemanticAnalyzerError UnknownSetMethod(string methodName) => new($"Unknown set method: '{methodName}'");
+    public static SemanticAnalyzerError UnknownTupleMethod(string methodName) => new($"Unknown tuple method: '{methodName}'");
+    public static SemanticAnalyzerError NotIterable(TypeKind type)
+        => new($"A for-in loop needs a list, string, map, set or tuple, not {type}.");
+    public static SemanticAnalyzerError TupleIsImmutable() => new("Tuples cannot be changed. Build a new tuple instead.");
     public static SemanticAnalyzerError UndefinedVariable(string name) => new($"Undefined variable: '{name}'");
     public static SemanticAnalyzerError UndefinedFunction(string name) => new($"Undefined function: '{name}'");
     public static SemanticAnalyzerError RedefinedVariable(string name) => new($"Variable '{name}' is already defined in this scope");

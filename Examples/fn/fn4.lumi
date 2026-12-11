@@ -1,8 +1,21 @@
-fn compute(n) {
-	if (n <= 5) {
-		return n + 10;
-	}
-	return n * n;
+// Functions can read and change variables declared at the top level of the script.
+var total -> 0;
+let prices -> [3, 5, 10];
+
+fn addToTotal(amount) {
+    total += amount;
 }
 
-print compute(4);
+for price in prices {
+    addToTotal(price);
+}
+print total;              // 18
+
+// Parameters and variables declared inside a function are its own; they don't touch the outside.
+let x -> 1;
+fn shadow() {
+    let x -> 100;         // a new x, only inside this function
+    return x;
+}
+print shadow();           // 100
+print x;                  // 1

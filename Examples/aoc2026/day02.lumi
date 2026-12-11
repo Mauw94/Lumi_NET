@@ -12,8 +12,8 @@ let program -> File.readText("Examples/aoc2026/input/day02.txt").trim();
 var position -> 0; // index into the track, 0 = red
 var total -> 0;
 
-for i in 0 to program.length() - 1 {
-    let target -> track.indexOf(program[i]);
+for letter in program {
+    let target -> track.indexOf(letter);
     if (target < 0) { continue; } // skip newlines or other characters
 
     // Always move forward; landing on the same colour means a full lap.

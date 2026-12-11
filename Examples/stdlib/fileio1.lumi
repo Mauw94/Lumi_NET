@@ -1,6 +1,11 @@
-let text: str -> "Hello world!";
+// Reading and writing whole files with the File prelude (no import needed).
+// Paths are relative to the folder Lumi runs in.
+let path -> "fileio-example.txt";
 
-File.writeText("aoc-sample.txt", text);
+File.writeText(path, "Hello world!");       // creates or overwrites the file
+print File.readText(path);                  // "Hello world!"
 
-let contents: str -> File.readText("aoc-sample.txt");
-print contents;
+File.appendText(path, " And hello again.");  // adds to the end
+print File.readText(path);                  // "Hello world! And hello again."
+
+File.delete(path);

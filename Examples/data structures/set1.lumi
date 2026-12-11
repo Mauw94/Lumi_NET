@@ -1,0 +1,21 @@
+// Sets: collections without duplicates.
+let colours -> Set.create();
+colours.add("red").add("green").add("red");
+
+print colours;                    // {"red", "green"}
+print colours.length();           // 2
+print colours.has("green");       // True
+print colours.contains("blue");   // False
+
+print colours.remove("red");      // True
+print colours.remove("red");      // False: already gone
+print colours.values();           // ["green"]
+
+// Build a set from a list or a string to drop duplicates.
+let unique -> Set.from([3, 1, 3, 2, 1]);
+print unique;                     // {3, 1, 2}
+print Set.from("hello").length(); // 4
+
+for n in unique {
+    print n;
+}

@@ -13,8 +13,8 @@ let program -> File.readText("Examples/aoc2026/input/day02.txt").trim();
 let remaining -> [0, 0, 0, 0, 0, 0];
 var left -> 0;
 
-for i in 0 to program.length() - 1 {
-    let colour -> track.indexOf(program[i]);
+for letter in program {
+    let colour -> track.indexOf(letter);
     if (colour < 0) { continue; } // skip newlines or other characters
     remaining[colour] += 1;
     left += 1;

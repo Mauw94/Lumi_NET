@@ -1,9 +1,26 @@
+// Fibonacci numbers: each number is the sum of the two before it (0, 1, 1, 2, 3, 5, 8, ...).
+
+// The recursive version follows the definition, but calls itself an exponential number of times.
 fn fib(n) {
     if (n <= 1) {
         return n;
-    } else {
-        return fib(n - 1) + fib(n - 2);
     }
+    return fib(n - 1) + fib(n - 2);
 }
 
-print fib(25);
+print fib(25);            // 75025
+
+// The loop version keeps only the last two numbers and is fast for any n.
+fn fibLoop(n) {
+    var previous -> 0;
+    var current -> 1;
+    for i in 1 to n {
+        let next -> previous + current;
+        previous = current;
+        current = next;
+    }
+    return previous;
+}
+
+print fibLoop(25);        // 75025
+print fibLoop(70);        // 190392490709135

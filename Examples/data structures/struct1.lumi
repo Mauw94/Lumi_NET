@@ -1,9 +1,18 @@
+// Structs group named fields into one value.
 struct Person {
     name: str;
     age: int;
 }
 
+// `new` creates one. Fields you don't set yet are undefined.
 let p: Person -> new Person;
-p.age = 5;
-p.name = "test";
-print p;
+print p;                  // {name: undefined, age: undefined}
+
+// Fields are read and written with a dot.
+p.name = "Ada";
+p.age = 36;
+print p.name;             // "Ada"
+print p;                  // {name: "Ada", age: 36}
+
+p.age += 1;
+print p.age;              // 37

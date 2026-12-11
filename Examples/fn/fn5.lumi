@@ -1,15 +1,22 @@
+// Methods that change a struct: every call updates the same struct.
 struct Counter {
     value: int;
 
     fn increment(delta) {
-        this.value = this.value + delta;
+        this.value += delta;
+    }
+
+    fn reset() {
+        this.value = 0;
     }
 }
 
 let counter: Counter -> new Counter(0);
 
 for i in 1 to 10 {
-    counter.increment(3);    
+    counter.increment(3);
 }
+print counter.value;      // 30
 
-print counter.value;
+counter.reset();
+print counter.value;      // 0
