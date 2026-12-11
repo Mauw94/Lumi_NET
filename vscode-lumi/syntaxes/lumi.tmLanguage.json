@@ -1,0 +1,459 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Lumi",
+  "scopeName": "source.lumi",
+  "fileTypes": [
+    "lumi"
+  ],
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#strings"
+    },
+    {
+      "include": "#declarations"
+    },
+    {
+      "include": "#member-access"
+    },
+    {
+      "include": "#keywords"
+    },
+    {
+      "include": "#constants"
+    },
+    {
+      "include": "#prelude"
+    },
+    {
+      "include": "#numbers"
+    },
+    {
+      "include": "#function-calls"
+    },
+    {
+      "include": "#types"
+    },
+    {
+      "include": "#operators"
+    },
+    {
+      "include": "#punctuation"
+    },
+    {
+      "include": "#identifiers"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.block.lumi",
+          "begin": "/\\*",
+          "end": "\\*/",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.comment.begin.lumi"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.comment.end.lumi"
+            }
+          }
+        },
+        {
+          "name": "comment.line.double-slash.lumi",
+          "begin": "//",
+          "end": "$",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.comment.lumi"
+            }
+          }
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.lumi",
+          "begin": "\"",
+          "end": "\"",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.begin.lumi"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.end.lumi"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#string-escapes"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.lumi",
+          "begin": "'",
+          "end": "'",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.begin.lumi"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.end.lumi"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#string-escapes"
+            }
+          ]
+        }
+      ]
+    },
+    "string-escapes": {
+      "patterns": [
+        {
+          "name": "constant.character.escape.lumi",
+          "match": "\\\\[ntr\\\\\\\"']"
+        },
+        {
+          "name": "constant.character.escape.other.lumi",
+          "match": "\\\\."
+        }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "comment": "struct Name",
+          "match": "\\b(struct)\\s+([A-Za-z_$][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.struct.lumi"
+            },
+            "2": {
+              "name": "entity.name.type.struct.lumi"
+            }
+          }
+        },
+        {
+          "comment": "fn name(params) and fn(params)",
+          "begin": "\\b(fn)\\b\\s*([A-Za-z_$][A-Za-z0-9_]*)?\\s*(\\()",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.function.lumi"
+            },
+            "2": {
+              "name": "entity.name.function.lumi"
+            },
+            "3": {
+              "name": "punctuation.definition.parameters.begin.lumi"
+            }
+          },
+          "end": "\\)",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.parameters.end.lumi"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#comments"
+            },
+            {
+              "match": "([A-Za-z_$][A-Za-z0-9_]*)\\s*(:)\\s*([A-Za-z_$][A-Za-z0-9_]*)",
+              "captures": {
+                "1": {
+                  "name": "variable.parameter.lumi"
+                },
+                "2": {
+                  "name": "punctuation.separator.type.lumi"
+                },
+                "3": {
+                  "name": "storage.type.lumi"
+                }
+              }
+            },
+            {
+              "name": "variable.parameter.lumi",
+              "match": "[A-Za-z_$][A-Za-z0-9_]*"
+            },
+            {
+              "name": "punctuation.separator.comma.lumi",
+              "match": ","
+            }
+          ]
+        },
+        {
+          "comment": "fn name without parens on the same line",
+          "match": "\\b(fn)\\s+([A-Za-z_$][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.function.lumi"
+            },
+            "2": {
+              "name": "entity.name.function.lumi"
+            }
+          }
+        },
+        {
+          "comment": "anonymous fn",
+          "match": "\\bfn\\b",
+          "name": "storage.type.function.lumi"
+        },
+        {
+          "comment": "new Name",
+          "match": "\\b(new)\\s+([A-Za-z_$][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "keyword.operator.new.lumi"
+            },
+            "2": {
+              "name": "entity.name.type.lumi"
+            }
+          }
+        },
+        {
+          "comment": "let/var/const name",
+          "match": "\\b(let|var|const)\\s+([A-Za-z_$][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.lumi"
+            },
+            "2": {
+              "name": "variable.other.declaration.lumi"
+            }
+          }
+        },
+        {
+          "comment": "for name in",
+          "match": "\\b(for)\\s+([A-Za-z_$][A-Za-z0-9_]*)\\s+(in)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.control.loop.lumi"
+            },
+            "2": {
+              "name": "variable.other.declaration.lumi"
+            },
+            "3": {
+              "name": "keyword.control.loop.lumi"
+            }
+          }
+        },
+        {
+          "comment": "struct field: name: type",
+          "match": "^\\s*([A-Za-z_$][A-Za-z0-9_]*)\\s*(:)(?=\\s*(?:int|long|short|byte|double|float|bool|char|str|list|void|[A-Z])\\b)",
+          "captures": {
+            "1": {
+              "name": "variable.other.property.lumi"
+            },
+            "2": {
+              "name": "punctuation.separator.type.lumi"
+            }
+          }
+        }
+      ]
+    },
+    "member-access": {
+      "comment": "after a dot, words are members even if they are keywords (m.set, s.get)",
+      "patterns": [
+        {
+          "match": "(\\.)\\s*([A-Za-z_$][A-Za-z0-9_]*)(?=\\s*\\()",
+          "captures": {
+            "1": {
+              "name": "punctuation.accessor.lumi"
+            },
+            "2": {
+              "name": "entity.name.function.member.lumi"
+            }
+          }
+        },
+        {
+          "match": "(\\.)\\s*([A-Za-z_$][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "punctuation.accessor.lumi"
+            },
+            "2": {
+              "name": "variable.other.property.lumi"
+            }
+          }
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.loop.lumi",
+          "match": "\\b(?:for|in|to|step|while|do|break|continue)\\b"
+        },
+        {
+          "name": "keyword.control.lumi",
+          "match": "\\b(?:if|else|for|in|to|step|while|do|break|continue|return|switch|case|default|try|catch|finally|throw|yield|await|goto)\\b"
+        },
+        {
+          "name": "storage.type.lumi",
+          "match": "\\b(?:let|var|const|struct)\\b"
+        },
+        {
+          "name": "keyword.other.print.lumi",
+          "match": "\\bprint\\b"
+        },
+        {
+          "name": "variable.language.this.lumi",
+          "match": "\\b(?:this|super)\\b"
+        },
+        {
+          "name": "keyword.other.reserved.lumi",
+          "match": "\\b(?:async|import|export|class|extends|static|get|set|of|with|instanceof|typeof|debugger|enum|interface|package|private|protected|public|implements|abstract|final|native|synchronized|throws|transient|volatile)\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "storage.type.primitive.lumi",
+          "match": "\\b(?:int|long|short|byte|double|float|bool|char|str|list|void)\\b"
+        },
+        {
+          "comment": "Capitalized names are struct types by convention",
+          "name": "entity.name.type.lumi",
+          "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
+        }
+      ]
+    },
+    "constants": {
+      "patterns": [
+        {
+          "name": "constant.language.boolean.lumi",
+          "match": "\\b(?:true|false)\\b"
+        },
+        {
+          "name": "constant.language.null.lumi",
+          "match": "\\bnull\\b"
+        },
+        {
+          "name": "constant.language.undefined.lumi",
+          "match": "\\bundefined\\b"
+        }
+      ]
+    },
+    "prelude": {
+      "patterns": [
+        {
+          "comment": "File.readLines, Math.max, ...",
+          "match": "\\b(File|Map|Set|Math)\\s*(\\.)\\s*([A-Za-z_$][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "support.class.builtin.lumi"
+            },
+            "2": {
+              "name": "punctuation.accessor.lumi"
+            },
+            "3": {
+              "name": "support.function.builtin.lumi"
+            }
+          }
+        },
+        {
+          "name": "support.class.builtin.lumi",
+          "match": "\\b(?:File|Map|Set|Math)\\b"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.hex.lumi",
+          "match": "\\b0[xX][0-9A-Fa-f]+\\b"
+        },
+        {
+          "name": "constant.numeric.binary.lumi",
+          "match": "\\b0[bB][01]+\\b"
+        },
+        {
+          "name": "constant.numeric.octal.lumi",
+          "match": "\\b0[oO][0-7]+\\b"
+        },
+        {
+          "name": "constant.numeric.decimal.lumi",
+          "match": "\\b\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?\\b"
+        }
+      ]
+    },
+    "function-calls": {
+      "match": "\\b([A-Za-z_$][A-Za-z0-9_]*)(?=\\s*\\()",
+      "captures": {
+        "1": {
+          "name": "entity.name.function.call.lumi"
+        }
+      }
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.assignment.arrow.lumi",
+          "match": "->"
+        },
+        {
+          "name": "keyword.operator.increment.lumi",
+          "match": "\\+\\+|--"
+        },
+        {
+          "name": "keyword.operator.assignment.compound.lumi",
+          "match": "\\+=|-=|\\*="
+        },
+        {
+          "name": "keyword.operator.comparison.lumi",
+          "match": "==|!=|<=|>=|<|>"
+        },
+        {
+          "name": "keyword.operator.logical.lumi",
+          "match": "&&|\\|\\||!"
+        },
+        {
+          "name": "keyword.operator.assignment.lumi",
+          "match": "="
+        },
+        {
+          "name": "keyword.operator.arithmetic.lumi",
+          "match": "[+\\-*/%]"
+        },
+        {
+          "name": "keyword.operator.ternary.lumi",
+          "match": "\\?"
+        }
+      ]
+    },
+    "punctuation": {
+      "patterns": [
+        {
+          "name": "punctuation.terminator.statement.lumi",
+          "match": ";"
+        },
+        {
+          "name": "punctuation.separator.comma.lumi",
+          "match": ","
+        },
+        {
+          "name": "punctuation.separator.colon.lumi",
+          "match": ":"
+        }
+      ]
+    },
+    "identifiers": {
+      "name": "variable.other.lumi",
+      "match": "[A-Za-z_$][A-Za-z0-9_]*"
+    }
+  }
+}

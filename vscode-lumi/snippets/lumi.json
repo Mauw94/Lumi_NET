@@ -1,0 +1,110 @@
+{
+  "let": { "prefix": "let", "body": ["let ${1:name} -> ${2:value};"], "description": "Declare a variable" },
+  "var": { "prefix": "var", "body": ["var ${1:name} -> ${2:value};"], "description": "Declare a mutable variable" },
+  "const": { "prefix": "const", "body": ["const ${1:name} -> ${2:value};"], "description": "Declare a constant" },
+  "fn": {
+    "prefix": "fn",
+    "body": ["fn ${1:name}(${2:params}) {", "\t$0", "}"],
+    "description": "Function"
+  },
+  "struct": {
+    "prefix": "struct",
+    "body": ["struct ${1:Name} {", "\t${2:field}: ${3:int};", "", "\tfn ${4:method}() {", "\t\t$0", "\t}", "}"],
+    "description": "Struct with a field and a method"
+  },
+  "new": { "prefix": "new", "body": ["new ${1:Name}(${2})"], "description": "Create a struct value" },
+  "if": {
+    "prefix": "if",
+    "body": ["if (${1:condition}) {", "\t$0", "}"],
+    "description": "if statement"
+  },
+  "ifelse": {
+    "prefix": "ifelse",
+    "body": ["if (${1:condition}) {", "\t$2", "} else {", "\t$0", "}"],
+    "description": "if / else"
+  },
+  "elseif": {
+    "prefix": "elseif",
+    "body": ["else if (${1:condition}) {", "\t$0", "}"],
+    "description": "else if branch"
+  },
+  "for range": {
+    "prefix": "for",
+    "body": ["for ${1:i} in ${2:0} to ${3:end} {", "\t$0", "}"],
+    "description": "Counting loop (end is inclusive)"
+  },
+  "for range step": {
+    "prefix": "forstep",
+    "body": ["for ${1:i} in ${2:0} to ${3:end} step ${4:2} {", "\t$0", "}"],
+    "description": "Counting loop with a step"
+  },
+  "for index": {
+    "prefix": "fori",
+    "body": ["for ${1:i} in 0 to ${2:items}.length() - 1 {", "\tlet ${3:item} -> ${2:items}[${1:i}];", "\t$0", "}"],
+    "description": "Loop over list positions"
+  },
+  "for in": {
+    "prefix": "forin",
+    "body": ["for ${1:item} in ${2:items} {", "\t$0", "}"],
+    "description": "Loop over the items of a list, string, tuple, map (keys) or set"
+  },
+  "grid loop": {
+    "prefix": "forgrid",
+    "body": [
+      "for ${1:r} in 0 to ${2:grid}.length() - 1 {",
+      "\tfor ${3:c} in 0 to ${2:grid}[${1:r}].length() - 1 {",
+      "\t\tlet ${4:cell} -> ${2:grid}[${1:r}][${3:c}];",
+      "\t\t$0",
+      "\t}",
+      "}"
+    ],
+    "description": "Walk every cell of a grid of strings"
+  },
+  "while": {
+    "prefix": "while",
+    "body": ["while (${1:condition}) {", "\t$0", "}"],
+    "description": "while loop"
+  },
+  "print": { "prefix": "print", "body": ["print ${1:value};"], "description": "Print a value" },
+  "readLines": {
+    "prefix": "readlines",
+    "body": ["let ${1:lines} -> File.readLines(\"${2:input.txt}\");"],
+    "description": "Read a file as a list of lines"
+  },
+  "map": { "prefix": "map", "body": ["let ${1:map} -> Map.create();"], "description": "Create a map" },
+  "set": { "prefix": "set", "body": ["let ${1:seen} -> Set.create();"], "description": "Create a set" },
+  "count with getOr": {
+    "prefix": "count",
+    "body": ["${1:counts}[${2:key}] = ${1:counts}.getOr(${2:key}, 0) + 1;"],
+    "description": "Count occurrences in a map"
+  },
+  "directions": {
+    "prefix": "dirs",
+    "body": ["let ${1:directions} -> [(-1, 0), (1, 0), (0, -1), (0, 1)];"],
+    "description": "Up, down, left, right as (row, col) tuples"
+  },
+  "Advent of Code day": {
+    "prefix": "aoc",
+    "body": [
+      "// Advent of Code ${1:2026}, day ${2:1}.",
+      "// Put your puzzle input in Examples/aoc$1/input/day${3:01}.txt (inputs are git-ignored).",
+      "",
+      "let lines -> File.readLines(\"Examples/aoc$1/input/day$3.txt\");",
+      "",
+      "var answer -> 0;",
+      "for raw in lines {",
+      "\tlet line -> raw.trim();",
+      "\tif (line == \"\") { continue; }",
+      "\t$0",
+      "}",
+      "",
+      "print answer;"
+    ],
+    "description": "Start an Advent of Code solution"
+  },
+  "block comment": {
+    "prefix": "/*",
+    "body": ["/*", " * $0", " */"],
+    "description": "Block comment"
+  }
+}

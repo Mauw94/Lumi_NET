@@ -1,0 +1,44 @@
+{
+  "name": "vscode-lumi",
+  "displayName": "Lumi",
+  "description": "Syntax highlighting, snippets and completion for the Lumi language (.lumi files).",
+  "version": "0.1.0",
+  "publisher": "lumi",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Mauw94/Lumi_NET"
+  },
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Snippets"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "languages": [
+      {
+        "id": "lumi",
+        "aliases": ["Lumi", "lumi"],
+        "extensions": [".lumi"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "lumi",
+        "scopeName": "source.lumi",
+        "path": "./syntaxes/lumi.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "lumi",
+        "path": "./snippets/lumi.json"
+      }
+    ]
+  }
+}
