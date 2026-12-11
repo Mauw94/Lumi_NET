@@ -1,8 +1,14 @@
-let x: int -> 0;
+// while repeats its body as long as the condition is true; the condition is checked before every round.
+var x -> 0;
 
-while (x < 10) {
-    print x;
-    x = x + 1;
+while (x < 5) {
+    print x;              // 0, 1, 2, 3, 4
+    x += 1;
 }
 
-print "done";
+print "done";             // x is 5 now, so the loop has stopped
+
+// If the condition is false from the start, the body never runs.
+while (x < 0) {
+    print "never";
+}

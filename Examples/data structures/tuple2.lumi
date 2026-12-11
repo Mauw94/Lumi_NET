@@ -1,0 +1,28 @@
+// Tuples as map keys: a grid stored by (row, col) instead of nested lists.
+let grid -> ["#.#", ".#.", "#.#"];
+
+let cells -> Map.create();
+for r in 0 to grid.length() - 1 {
+    for c in 0 to grid[r].length() - 1 {
+        cells[(r, c)] = grid[r][c];
+    }
+}
+
+print cells[(1, 1)];      // "#"
+print cells[(0, 1)];      // "."
+print cells[(9, 9)];      // undefined: not on the grid
+
+// Count the tree neighbours of the middle cell.
+let directions -> [(-1, -1), (-1, 1), (1, -1), (1, 1)];
+var trees -> 0;
+for d in directions {
+    if (cells[(1 + d[0], 1 + d[1])] == "#") {
+        trees += 1;
+    }
+}
+print trees;              // 4
+
+// Lists of tuples sort by the first item, then the second.
+let points -> [(2, 1), (1, 5), (1, 2)];
+points.sort();
+print points;             // [(1, 2), (1, 5), (2, 1)]

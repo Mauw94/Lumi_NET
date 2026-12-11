@@ -1,7 +1,19 @@
-let a: list -> ["a", "b", "c"];
+// Sorting and summarising a list.
+let numbers -> [5, 3, 8, 1];
 
-if (a.contains("b")) {
-    a.add("d");
-}
+print numbers.sum();      // 17
+print numbers.min();      // 1
+print numbers.max();      // 8
 
-print a;
+// sort and reverse change the list itself and also return it.
+numbers.sort();
+print numbers;            // [1, 3, 5, 8]
+numbers.reverse();
+print numbers;            // [8, 5, 3, 1]
+
+// Strings sort alphabetically.
+let names -> ["Charlie", "Ada", "Bob"];
+print names.sort();       // ["Ada", "Bob", "Charlie"]
+
+// join glues the items into one string with a separator between them.
+print names.join(", ");   // "Ada, Bob, Charlie"

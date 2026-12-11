@@ -1,9 +1,28 @@
-let x: int -> 42;
-if (x > 40) {
-	let y -> 5;
-	if (y < 10) {
-		print y;
-	}
+// if, else if and else pick one branch to run.
+let temperature -> 18;
+
+if (temperature > 25) {
+    print "hot";
+} else if (temperature > 15) {
+    print "mild";         // printed
+} else {
+    print "cold";
 }
 
-print x;
+// && (and) and || (or) combine conditions. The right side only runs when it can change the result.
+let raining -> false;
+if (temperature > 15 && !raining) {
+    print "go outside";   // printed
+}
+
+if (raining || temperature < 0) {
+    print "stay in";      // not printed
+}
+
+// Ifs can be nested. A variable declared inside a block only exists in that block.
+if (temperature > 10) {
+    let message -> "above 10";
+    if (temperature < 20) {
+        print message;    // "above 10"
+    }
+}

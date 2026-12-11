@@ -15,6 +15,8 @@ public enum TypeKind
     Function,
     Array,
     Map,
+    Set,
+    Tuple,
     Struct,
     NativeObject,
 }

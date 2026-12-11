@@ -1,10 +1,38 @@
-fn outer() {
-    let captured -> 1;
-    fn inner() {
-        print captured;
+// Closures: a function defined inside another function can use the outer function's variables,
+// even after the outer function has returned.
+
+// Closures capture variables, not values: the inner function sees the variable as it is when it runs.
+fn makeGreeting() {
+    var name -> "world";
+
+    fn greet() {
+        print "hello " + name;
     }
-    captured = 2;
-    return inner;
+
+    name = "Lumi";        // changed after greet was created
+    return greet;
 }
-let printer -> outer();
-printer();
+
+let greet -> makeGreeting();
+greet();                  // "hello Lumi"
+
+// A closure can change a captured variable, and the change is kept between calls.
+fn makeCounter() {
+    var count -> 0;
+
+    fn next() {
+        count += 1;
+        return count;
+    }
+
+    return next;
+}
+
+let counter -> makeCounter();
+print counter();          // 1
+print counter();          // 2
+
+// Every call to makeCounter creates a new count.
+let other -> makeCounter();
+print other();            // 1
+print counter();          // 3

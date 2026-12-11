@@ -1,9 +1,19 @@
-let text -> "line1\nline2\nline3";
+// Working line by line, the way most puzzle inputs are read.
+let path -> "lines-example.txt";
+File.writeLines(path, ["3", "10", "", "7"]);
 
-File.writeText("test.txt", text);
+// readLines gives a list with one string per line.
+let lines -> File.readLines(path);
+print lines.length();     // 4
 
-let lines -> File.readLines("test.txt");
-
-for i in 0 to lines.length() - 1 {
-    print lines[i];
+// Turn the lines into numbers, skipping blank ones.
+var total -> 0;
+for line in lines {
+    if (line.trim() == "") {
+        continue;
+    }
+    total += line.toInt();
 }
+print total;              // 20
+
+File.delete(path);

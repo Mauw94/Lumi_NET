@@ -1,5 +1,20 @@
-for i in 0 to 10 step 1 {
-	if (i % 2 == 0) {
-		print i;
-	}
+// Skipping and stopping: `continue` jumps to the next round, `break` leaves the loop.
+for i in 1 to 10 {
+    if (i % 2 == 1) {
+        continue;         // skip odd numbers
+    }
+    if (i > 6) {
+        break;            // stop after 6
+    }
+    print i;              // 2, 4, 6
+}
+
+// In nested loops, break and continue only affect the innermost loop.
+for row in 1 to 3 {
+    for col in 1 to 3 {
+        if (col > row) {
+            break;
+        }
+        print row * 10 + col;     // 11, 21, 22, 31, 32, 33
+    }
 }

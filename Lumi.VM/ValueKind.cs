@@ -16,5 +16,7 @@ internal enum ValueKind
     Null,
     Undefined,
     HeapObject,
-    Reference
+    Reference,
+    Set,
+    Tuple
 }

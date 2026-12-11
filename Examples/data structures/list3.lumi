@@ -1,5 +1,22 @@
-let a: list -> [1, 2, 3, 4];
-print a.length();
-// Prints 4;
-a.remove(3);
-print a; // 1, 2, 4
+// Searching a list.
+let fruit -> ["apple", "pear", "plum", "pear"];
+
+print fruit.contains("plum");   // True
+print fruit.contains("kiwi");   // False
+
+// indexOf gives the position of the first match, or -1 when there is none.
+print fruit.indexOf("pear");    // 1
+print fruit.indexOf("kiwi");    // -1
+
+// Only add an item when it isn't there yet.
+if (!fruit.contains("kiwi")) {
+    fruit.add("kiwi");
+}
+print fruit;                    // ["apple", "pear", "plum", "pear", "kiwi"]
+
+// Walk the list with for-in to count matches.
+var pears -> 0;
+for f in fruit {
+    if (f == "pear") { pears += 1; }
+}
+print pears;                    // 2

@@ -25,6 +25,8 @@ internal static class NativeMemberDispatcher
             ValueKind.Array => InvokeArrayMethod(heap, (HeapArrayObject)target, receiverValue, methodName, args, validated),
             ValueKind.String => InvokeStringMethod(heap, (HeapStringObject)target, methodName, args, validated),
             ValueKind.Map => InvokeMapMethod(heap, (HeapMapObject)target, receiverValue, methodName, args, validated),
+            ValueKind.Set => InvokeSetMethod(heap, (HeapSetObject)target, receiverValue, methodName, args, validated),
+            ValueKind.Tuple => InvokeTupleMethod((HeapTupleObject)target, methodName, args, validated),
             ValueKind.NativeObject => InvokePreludeMethod(heap, (HeapNativeObject)target, methodName, args, validated),
             _ => throw VirtualMachineError.MethodTargetNotSupported(methodName, target.Kind)
         };
@@ -135,6 +137,22 @@ internal static class NativeMemberDispatcher
         if (a.Kind == ValueKind.Boolean && b.Kind == ValueKind.Boolean)
             return a.Bool.CompareTo(b.Bool);
 
+        // Tuples sort item by item, so a list of (row, col) points sorts by row, then column.
+        if (a.IsHeapAllocated() && b.IsHeapAllocated()
+            && heap.Get<HeapObject>(a.GetRequiredHeapHandle()) is HeapTupleObject aTuple
+            && heap.Get<HeapObject>(b.GetRequiredHeapHandle()) is HeapTupleObject bTuple)
+        {
+            var count = Math.Min(aTuple.Items.Length, bTuple.Items.Length);
+            for (var i = 0; i < count; i++)
+            {
+                var comparison = CompareValues(heap, aTuple.Items[i], bTuple.Items[i]);
+                if (comparison != 0)
+                    return comparison;
+            }
+
+            return aTuple.Items.Length.CompareTo(bTuple.Items.Length);
+        }
+
         return a.Kind.CompareTo(b.Kind);
     }
 
@@ -236,6 +254,86 @@ internal static class NativeMemberDispatcher
         }
     }
 
+    private static Value InvokeSetMethod(HeapManager heap, HeapSetObject target, Value receiverValue, string methodName, IReadOnlyList<Value> args, bool validated)
+    {
+        if (!validated)
+        {
+            if (!StandardLibraryRegistry.TryGetSetMethod(methodName, out var descriptor))
+                throw VirtualMachineError.UnknownSetMethod(methodName);
+
+            ValidateArgumentCount(methodName, descriptor!.ParameterTypes.Count, args.Count);
+        }
+
+        switch (methodName)
+        {
+            case StdLibConstants.SetMethods.Add:
+                target.Add(args[0]);
+                return receiverValue;
+            case StdLibConstants.SetMethods.Has:
+            case StdLibConstants.SetMethods.Contains:
+                return Value.FromBoolean(target.Contains(args[0]));
+            case StdLibConstants.SetMethods.Remove:
+                return Value.FromBoolean(target.Remove(args[0]));
+            case StdLibConstants.SetMethods.Length:
+                return Value.FromNumber(target.Count);
+            case StdLibConstants.SetMethods.Values:
+                return NewArray(heap, target.Items);
+            default:
+                throw VirtualMachineError.UnknownSetMethod(methodName);
+        }
+    }
+
+    private static Value InvokeTupleMethod(HeapTupleObject target, string methodName, IReadOnlyList<Value> args, bool validated)
+    {
+        if (!validated)
+        {
+            if (!StandardLibraryRegistry.TryGetTupleMethod(methodName, out var descriptor))
+                throw VirtualMachineError.UnknownTupleMethod(methodName);
+
+            ValidateArgumentCount(methodName, descriptor!.ParameterTypes.Count, args.Count);
+        }
+
+        return methodName switch
+        {
+            StdLibConstants.TupleMethods.Length => Value.FromNumber(target.Items.Length),
+            _ => throw VirtualMachineError.UnknownTupleMethod(methodName)
+        };
+    }
+
+    /// <summary>
+    /// <c>Set.create()</c> makes an empty set; <c>Set.from(items)</c> fills one from a list, string, tuple, map (its keys) or set.
+    /// </summary>
+    private static Value InvokeSetPreludeMethod(HeapManager heap, string methodName, IReadOnlyList<Value> args)
+    {
+        var set = new HeapSetObject();
+
+        if (methodName == StdLibConstants.SetPreludeMethods.From)
+        {
+            var source = args[0];
+            var sourceObject = source.IsHeapAllocated() ? heap.Get<HeapObject>(source.GetRequiredHeapHandle()) : null;
+            IEnumerable<Value> items = sourceObject switch
+            {
+                HeapArrayObject array => array.Elements,
+                HeapTupleObject tuple => tuple.Items,
+                HeapSetObject other => other.Items,
+                HeapMapObject map => map.Keys,
+                HeapStringObject text => text.Value.Select(c => NewString(heap, c.ToString())).ToList(),
+                _ => throw VirtualMachineError.MethodArgumentTypeMismatch(methodName, 0, ValueKind.Array, sourceObject?.Kind ?? source.Kind),
+            };
+
+            foreach (var item in items)
+            {
+                set.Add(item);
+            }
+        }
+        else if (methodName != StdLibConstants.SetPreludeMethods.Create)
+        {
+            throw VirtualMachineError.UnknownPreludeMethod(StandardLibraryRegistry.SetPreludeName, methodName);
+        }
+
+        return Value.FromHeapObject(heap.Allocate(set));
+    }
+
     private static Value InvokeMathPreludeMethod(string methodName, IReadOnlyList<Value> args)
     {
         double Arg(int i)
@@ -289,6 +387,7 @@ internal static class NativeMemberDispatcher
             StandardLibraryRegistry.FilePreludeName => InvokeFilePreludeMethod(heap, methodName, args),
             StandardLibraryRegistry.MapPreludeName => Value.FromHeapObject(heap.Allocate(new HeapMapObject())),
             StandardLibraryRegistry.MathPreludeName => InvokeMathPreludeMethod(methodName, args),
+            StandardLibraryRegistry.SetPreludeName => InvokeSetPreludeMethod(heap, methodName, args),
             _ => throw VirtualMachineError.UnknownPreludeGlobal(preludeName)
         };
     }

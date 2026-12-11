@@ -1,0 +1,46 @@
+// Advent of Code 2026, day 3, part 2.
+// Input: a grid of trees (#) and bare ground (.).
+// Answer: the number of squares, at ANY rotation, whose four corners are all trees.
+//
+// Every square has exactly one edge p1 -> p2 that points right-and-not-up
+// (dx > 0, dy >= 0 in row/column terms). Walking the trees in reading order and
+// pairing each tree only with later trees gives us each such edge once; the other two
+// corners are that edge turned 90 degrees: p1 + (dx, -dy) and p2 + (dx, -dy).
+//
+// Put your puzzle input in Examples/aoc2026/input/day03.txt (inputs are git-ignored).
+
+let grid -> File.readLines("Examples/aoc2026/input/day03.txt");
+
+// Tree positions as (row, col) tuples, in reading order, plus a set for fast lookups.
+let trees -> [];
+let isTree -> Set.create();
+
+for r in 0 to grid.length() - 1 {
+    for c in 0 to grid[r].length() - 1 {
+        if (grid[r][c] == "#") {
+            trees.add((r, c));
+            isTree.add((r, c));
+        }
+    }
+}
+
+var squares -> 0;
+
+for i in 0 to trees.length() - 1 {
+    let p1 -> trees[i];
+
+    for j in i + 1 to trees.length() - 1 {
+        // Later trees are never above p1, so dy >= 0 already holds.
+        let p2 -> trees[j];
+        let dx -> p2[1] - p1[1];
+        if (dx <= 0) { continue; }
+        let dy -> p2[0] - p1[0];
+
+        // Corners off the grid are simply not in the set, so no bounds checks are needed.
+        if (isTree.has((p1[0] + dx, p1[1] - dy)) && isTree.has((p2[0] + dx, p2[1] - dy))) {
+            squares += 1;
+        }
+    }
+}
+
+print squares;

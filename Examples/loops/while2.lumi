@@ -1,15 +1,25 @@
-struct Add {
-    n: int -> 1;
+// while is handy when you don't know the number of rounds up front.
+// The Collatz sequence: halve even numbers, turn odd n into 3n + 1, until you reach 1.
+var n -> 27;
+var steps -> 0;
 
-    fn multiply(n) {
-        return this.n * n; 
+while (n != 1) {
+    if (n % 2 == 0) {
+        n = n / 2;
+    } else {
+        n = 3 * n + 1;
     }
+    steps += 1;
 }
 
-let a -> new Add;
-let x -> 0;
+print steps;              // 111
 
-while (x < 20) {
-    x = x + a.multiply(2);
-    print x;
+// break leaves a while loop early, e.g. when a search has found its answer.
+var candidate -> 1;
+while (true) {
+    if (candidate * candidate > 200) {
+        break;
+    }
+    candidate += 1;
 }
+print candidate;          // 15: the first number whose square is over 200

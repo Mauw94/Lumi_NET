@@ -1,15 +1,27 @@
-struct Counter {
-    value: int
+// Struct methods: functions declared inside a struct. `this` is the struct the method was called on.
+struct Rectangle {
+    width: int;
+    height: int;
 
-    fn makePrinter() {
-        fn printer() {
-            print this.value;
-        }
-        return printer;
+    fn area() {
+        return this.width * this.height;
+    }
+
+    fn isSquare() {
+        return this.width == this.height;
+    }
+
+    fn grow(amount) {
+        this.width += amount;
+        this.height += amount;
     }
 }
 
-let counter -> new Counter(value: 5);
-print counter.value;
-let printer -> counter.makePrinter();
-print printer;
+let box -> new Rectangle(width: 3, height: 4);
+print box.area();         // 12
+print box.isSquare();     // False
+
+// Methods can change the struct's fields.
+box.grow(2);
+print box;                // {width: 5, height: 6}
+print box.area();         // 30

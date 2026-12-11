@@ -146,6 +146,16 @@ public sealed class BytecodeGenerator
                 VisitForStatement(forStatement);
                 break;
 
+            case ForEachStatement forEachStatement:
+                VisitForEachStatement(forEachStatement);
+                break;
+
+            case TupleLiteral tupleLiteral:
+                foreach (var element in tupleLiteral.Elements)
+                    Visit(element);
+                Emit(Instruction.MakeTuple(tupleLiteral.Elements.Count));
+                break;
+
             case ReturnStatement returnStatement:
                 VisitReturnStatement(returnStatement);
                 break;
@@ -492,10 +502,40 @@ public sealed class BytecodeGenerator
         var endLabel = NewLabel();
         var continueLabel = NewLabel();
 
-        // Condition: iterator <= end
-        Emit(Instruction.LoadVar(varIdx));
-        Emit(Instruction.LoadVar(endIdx));
-        Emit(new Instruction(InstructionKind.Leq));
+        // Condition: iterator <= end when counting up, iterator >= end when counting down.
+        // A step written as a number literal (or no step at all) fixes the direction at compile time;
+        // only a computed step needs the sign check on every pass.
+        var constantStep = forStatement.Step is null ? 1 : TryGetConstantNumber(forStatement.Step);
+        if (constantStep is { } stepValue)
+        {
+            Emit(Instruction.LoadVar(varIdx));
+            Emit(Instruction.LoadVar(endIdx));
+            Emit(new Instruction(stepValue < 0 ? InstructionKind.Geq : InstructionKind.Leq));
+        }
+        else
+        {
+            var countDownLabel = NewLabel();
+            var compareDoneLabel = NewLabel();
+
+            Emit(Instruction.LoadVar(stepIdx));
+            Emit(Instruction.PushConst(AddConstant(Constant.FromNumber(0))));
+            Emit(new Instruction(InstructionKind.Lt));
+            _unpatchedJumps.TryAdd(countDownLabel, []);
+            _unpatchedJumps[countDownLabel].Add(_instructions.Count);
+            Emit(new Instruction(InstructionKind.JumpIfTrue, 0));
+
+            Emit(Instruction.LoadVar(varIdx));
+            Emit(Instruction.LoadVar(endIdx));
+            Emit(new Instruction(InstructionKind.Leq));
+            EmitJump(compareDoneLabel);
+
+            PatchLabel(countDownLabel);
+            Emit(Instruction.LoadVar(varIdx));
+            Emit(Instruction.LoadVar(endIdx));
+            Emit(new Instruction(InstructionKind.Geq));
+
+            PatchLabel(compareDoneLabel);
+        }
 
         EmitJumpIfFalse(endLabel);
 
@@ -515,6 +555,78 @@ public sealed class BytecodeGenerator
 
         // Jump back to condition check.
         Emit(Instruction.Jump(loopStart));
+        PatchLabel(endLabel);
+
+        _locals.ExitScope();
+    }
+
+    /// <summary>
+    /// The value of a number literal such as <c>2</c> or <c>-1</c>, or null for any other expression.
+    /// </summary>
+    private static double? TryGetConstantNumber(Node node) => node switch
+    {
+        NumberNode number => number.Value,
+        UnaryExpression { Operator: "-", Argument: NumberNode number } => -number.Value,
+        _ => null,
+    };
+
+    /// <summary>
+    /// <c>for x in items { body }</c> compiles to an index loop over a snapshot taken by <c>ToIterable</c>:
+    /// <code>
+    ///   $items = ToIterable(items); $index = 0
+    ///   loop: if !($index &lt; Length($items)) goto end
+    ///         x = $items[$index]
+    ///         body
+    ///   continue: $index = $index + 1; goto loop
+    ///   end:
+    /// </code>
+    /// The length is read on every pass, so a list that grows inside the loop (a work queue) is walked to the end.
+    /// </summary>
+    private void VisitForEachStatement(ForEachStatement forEachStatement)
+    {
+        if (forEachStatement.Iterator is not IdentifierNode iterator)
+            throw BytecodeError.NoValidIteratorFound();
+
+        _locals.EnterScope();
+
+        // The iterable is evaluated before the loop variable exists, so `for x in x` reads the outer x.
+        var itemsIdx = _locals.GetOrCreateLocal("$items", LocalKind.Let);
+        Visit(forEachStatement.Iterable);
+        Emit(Instruction.ToIterable());
+        Emit(Instruction.StoreVar(itemsIdx));
+
+        var indexIdx = _locals.GetOrCreateLocal("$index", LocalKind.Var, VarType.Int);
+        Emit(Instruction.PushConst(AddConstant(Constant.FromNumber(0))));
+        Emit(Instruction.StoreVar(indexIdx));
+
+        var varIdx = _locals.GetOrCreateLocal(iterator.Name, LocalKind.Var);
+
+        var loopStart = _instructions.Count;
+        var endLabel = NewLabel();
+        var continueLabel = NewLabel();
+
+        Emit(Instruction.LoadVar(indexIdx));
+        Emit(Instruction.LoadVar(itemsIdx));
+        Emit(Instruction.Length());
+        Emit(new Instruction(InstructionKind.Lt));
+        EmitJumpIfFalse(endLabel);
+
+        Emit(Instruction.LoadVar(itemsIdx));
+        Emit(Instruction.LoadVar(indexIdx));
+        Emit(Instruction.IndexArray());
+        Emit(Instruction.StoreVar(varIdx));
+
+        _loops.Push(new LoopContext(endLabel, continueLabel));
+        Visit(forEachStatement.Body);
+        _loops.Pop();
+
+        PatchLabel(continueLabel);
+        Emit(Instruction.LoadVar(indexIdx));
+        Emit(Instruction.PushConst(AddConstant(Constant.FromNumber(1))));
+        Emit(Instruction.Add());
+        Emit(Instruction.StoreVar(indexIdx));
+        Emit(Instruction.Jump(loopStart));
+
         PatchLabel(endLabel);
 
         _locals.ExitScope();

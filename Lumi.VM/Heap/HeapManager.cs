@@ -8,6 +8,7 @@ internal sealed class HeapManager
     private HeapObject[] _slots = [];
     private readonly Stack<int> _freeSlots = [];
     private readonly Dictionary<string, HeapHandle> _internedStrings = new(StringComparer.Ordinal);
+    private readonly Dictionary<Value[], HeapHandle> _internedTuples = new(TupleItemsComparer.Instance);
     private readonly int _maxCapacity;
     private readonly Stack<HeapObject> _markStack = new();
     private readonly Action<Value> _markValue;
@@ -125,6 +126,27 @@ internal sealed class HeapManager
     public string GetStringValue(HeapHandle handle) => Get<HeapStringObject>(handle).Value;
 
     /// <summary>
+    /// Returns the tuple with these items, creating it only if no equal tuple is alive. Because every item is itself
+    /// a number, boolean, interned string, interned tuple or reference, comparing items as <see cref="Value"/>s is
+    /// comparing them by content, and equal tuples end up with the same handle.
+    /// </summary>
+    /// <param name="items">The items; the array is kept by the new tuple and must not be changed afterwards.</param>
+    public HeapHandle InternTuple(Value[] items)
+    {
+        if (_internedTuples.TryGetValue(items, out var handle)
+            && _slots[handle.HandleId] is HeapTupleObject existing
+            && TupleItemsComparer.Instance.Equals(existing.Items, items))
+        {
+            return handle;
+        }
+
+        handle = Allocate(new HeapTupleObject(items));
+        _internedTuples[items] = handle;
+
+        return handle;
+    }
+
+    /// <summary>
     /// Returns true and the text when <paramref name="value"/> refers to a heap string.
     /// </summary>
     public bool TryGetString(Value value, out string text)
@@ -232,6 +254,8 @@ internal sealed class HeapManager
             HeapArrayObject array => "[" + string.Join(", ", array.Elements.Select(v => FormatValue(v, depth + 1))) + "]",
             HeapMapObject map => "{" + string.Join(", ", map.Entries.Select(e => $"{FormatValue(e.Key, depth + 1)}: {FormatValue(e.Value, depth + 1)}")) + "}",
             HeapStructObject structObject => "{" + string.Join(", ", structObject.FieldNames.Select((name, i) => $"{name}: {FormatValue(structObject.Values[i], depth + 1)}")) + "}",
+            HeapTupleObject tuple => "(" + string.Join(", ", tuple.Items.Select(v => FormatValue(v, depth + 1))) + ")",
+            HeapSetObject set => "{" + string.Join(", ", set.Items.Select(v => FormatValue(v, depth + 1))) + "}",
             HeapCellObject cell => FormatValue(cell.Value, depth + 1),
             _ => obj.PrintValue(),
         };
@@ -283,6 +307,53 @@ internal sealed class HeapManager
         }
 
         RemoveDeadInternedStrings();
+        RemoveDeadInternedTuples();
+    }
+
+    void RemoveDeadInternedTuples()
+    {
+        if (_internedTuples.Count == 0)
+            return;
+
+        List<Value[]>? staleKeys = null;
+
+        foreach (var entry in _internedTuples)
+        {
+            // The key array is the tuple's own Items array, so a live tuple is recognised by reference.
+            if (_slots[entry.Value.HandleId] is not HeapTupleObject tuple || !ReferenceEquals(tuple.Items, entry.Key))
+            {
+                staleKeys ??= [];
+                staleKeys.Add(entry.Key);
+            }
+        }
+
+        if (staleKeys is null)
+            return;
+
+        foreach (var key in staleKeys)
+        {
+            _internedTuples.Remove(key);
+        }
+    }
+
+    /// <summary>Compares tuple item arrays item by item, as <see cref="Value"/>s.</summary>
+    private sealed class TupleItemsComparer : IEqualityComparer<Value[]>
+    {
+        public static readonly TupleItemsComparer Instance = new();
+
+        public bool Equals(Value[]? x, Value[]? y)
+            => ReferenceEquals(x, y) || (x is not null && y is not null && x.AsSpan().SequenceEqual(y));
+
+        public int GetHashCode(Value[] items)
+        {
+            var hash = new HashCode();
+            foreach (var item in items)
+            {
+                hash.Add(item);
+            }
+
+            return hash.ToHashCode();
+        }
     }
 
     void RemoveDeadInternedStrings()

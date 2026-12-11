@@ -1,5 +1,7 @@
+// Closures in struct methods: a function created inside a method can use `this`.
+// It keeps the struct it was created on, so it can still reach it after the method has returned.
 struct Counter {
-    value: int
+    value: int;
 
     fn makePrinter() {
         fn printer() {
@@ -10,5 +12,9 @@ struct Counter {
 }
 
 let counter -> new Counter(value: 5);
-let printer -> counter.makePrinter();
-printer(); // Prints closure
+let printValue -> counter.makePrinter();
+printValue();             // 5
+
+// The closure holds the struct itself, not a copy, so later changes show up.
+counter.value = 6;
+printValue();             // 6
