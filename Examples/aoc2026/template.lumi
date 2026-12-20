@@ -1,0 +1,83 @@
+// Advent of Code 2026: template for one day.
+//
+// How to use it:
+//   1. Copy this file to dayNN.lumi and set DAY below.
+//   2. Paste the example from the puzzle text into EXAMPLE, and its answers into EXAMPLE_PART1 / EXAMPLE_PART2.
+//      Leave an answer at undefined until you know it; that part's example check is then skipped.
+//   3. Save your puzzle input as Examples/aoc2026/input/dayNN.txt (that folder is git-ignored).
+//   4. Fill in parse(), part1() and part2(), and run it:
+//        dotnet run -c Release --project Lumi.Engine -- dayNN
+//        dotnet run -c Release --project Lumi.Engine -- dayNN path/to/other-input.txt
+//      or from the interactive menu: s, then "dayNN" (optionally followed by an input path).
+//
+// The example answers are checked first. If one is wrong, the run stops with
+// "Assertion failed: expected ..., got ..." before the real input is read.
+
+let DAY -> "NN";
+
+let EXAMPLE -> "1
+2
+3";
+let EXAMPLE_PART1 -> 6;
+let EXAMPLE_PART2 -> undefined;
+
+struct Day {
+    lines: list;
+
+    // Turn the raw lines into whatever both parts work on. Called by part1 and part2.
+    fn parse() {
+        let values -> [];
+        for line in this.lines {
+            if (line.trim() == "") {
+                continue;
+            }
+            values.add(line.trim().toInt());
+        }
+        return values;
+    }
+
+    fn part1() {
+        return this.parse().sum();
+    }
+
+    fn part2() {
+        return this.parse().max();
+    }
+}
+
+// Splits pasted text into lines, dropping the empty line a trailing newline leaves behind.
+fn toLines(text) {
+    let lines -> text.replace("\r", "").split("\n");
+    while (lines.length() > 0 && lines[lines.length() - 1] == "") {
+        lines.removeAt(lines.length() - 1);
+    }
+    return lines;
+}
+
+// Rounds a duration in milliseconds to one decimal for printing.
+fn ms(duration) {
+    return Math.floor(duration * 10) / 10;
+}
+
+// 1. Check the example.
+let example -> new Day(lines: toLines(EXAMPLE));
+if (EXAMPLE_PART1 != undefined) {
+    Assert.equal(example.part1(), EXAMPLE_PART1);
+}
+if (EXAMPLE_PART2 != undefined) {
+    Assert.equal(example.part2(), EXAMPLE_PART2);
+}
+print "Example OK";
+
+// 2. Solve the real input: the first script argument if given, otherwise input/dayNN.txt.
+let args -> Script.args();
+let path -> args.length() > 0 ? args[0] : "Examples/aoc2026/input/day" + DAY + ".txt";
+let day -> new Day(lines: File.readLines(path));
+
+var start -> Clock.now();
+let answer1 -> day.part1();
+print "Part 1: " + answer1 + "  (" + ms(Clock.now() - start) + " ms)";
+
+start = Clock.now();
+let answer2 -> day.part2();
+print "Part 2: " + answer2 + "  (" + ms(Clock.now() - start) + " ms)";

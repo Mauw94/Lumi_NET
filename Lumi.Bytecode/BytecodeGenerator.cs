@@ -215,6 +215,20 @@ public sealed class BytecodeGenerator
                 VisitLogicalExpression(logicalExpression);
                 break;
 
+            case ConditionalExpression conditionalExpression:
+                {
+                    // condition ? a : b  =>  if (!condition) goto else; a; goto end; else: b; end:
+                    var elseLabel = NewLabel();
+                    var endLabel = NewLabel();
+                    EmitConditionJumpIfFalse(conditionalExpression.Condition, elseLabel);
+                    Visit(conditionalExpression.WhenTrue);
+                    EmitJump(endLabel);
+                    PatchLabel(elseLabel);
+                    Visit(conditionalExpression.WhenFalse);
+                    PatchLabel(endLabel);
+                    break;
+                }
+
             case BreakStatement:
                 if (!_loops.TryPeek(out var breakLoop))
                     throw BytecodeError.LoopControlOutsideLoop("break");

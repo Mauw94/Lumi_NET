@@ -11,5 +11,5 @@ for row in 1 to 3 {
     for col in 1 to 3 {
         cells.add(row * col);
     }
-    print cells.join(" ");        // "1 2 3", "2 4 6", "3 6 9"
+    print cells.join(" ");        // 1 2 3, then 2 4 6, then 3 6 9
 }

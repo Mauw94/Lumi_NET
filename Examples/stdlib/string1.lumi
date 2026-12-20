@@ -2,9 +2,9 @@
 let line -> "  move 3 left  ";
 
 let trimmed -> line.trim();
-print trimmed;                    // "move 3 left"
+print trimmed;                    // move 3 left
 print trimmed.length();           // 11
-print trimmed[0];                 // "m": indexing gives a one-character string
+print trimmed[0];                 // m: indexing gives a one-character string
 
 // split cuts a string into a list; split("") splits on any run of spaces.
 let words -> trimmed.split("");
@@ -15,11 +15,11 @@ print "a,b,c".split(",");         // ["a", "b", "c"]
 print trimmed.contains("left");   // True
 print trimmed.startsWith("move"); // True
 print trimmed.indexOf("3");       // 5
-print trimmed.substring(0, 4);    // "move": from position 0 up to (not including) 4
-print trimmed.replace("left", "right");   // "move 3 right"
+print trimmed.substring(0, 4);    // move: from position 0 up to (not including) 4
+print trimmed.replace("left", "right");   // move 3 right
 
 // + joins strings, and turns numbers into text along the way.
-print "score: " + 42;             // "score: 42"
+print "score: " + 42;             // score: 42
 
 // for-in walks the characters.
 var vowels -> 0;

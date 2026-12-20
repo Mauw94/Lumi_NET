@@ -6,7 +6,7 @@ queue.add("c").add("d");
 print queue;              // ["a", "b", "c", "d"]
 
 // removeAt removes the item at a position and returns it.
-print queue.removeAt(0);  // "a"
+print queue.removeAt(0);  // a
 print queue;              // ["b", "c", "d"]
 
 // remove deletes the first item equal to the value and says whether it found one.

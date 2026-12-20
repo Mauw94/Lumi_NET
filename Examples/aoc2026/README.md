@@ -10,6 +10,22 @@ Solutions to AoC 2026 puzzles, written to find and fill gaps in the language on 
 | 2, part 2 | `day02_part2.lumi` | list literal as a counter table, `list[i] += 1`, nested `while` |
 | 3 | `day03.lumi` | grids of strings, functions reading globals, `while`, `&&` |
 | 3, part 2 | `day03_part2.lumi` | `(row, col)` tuples, `Set`, `&&` |
+| template | `template.lumi` | starting point for a new day: a `Day` struct with `parse`, `part1`, `part2` |
+
+## Starting a new day
+
+Copy `template.lumi` to `dayNN.lumi` and follow the steps at its top: set `DAY`, paste the example and its
+answers, and fill in `parse()`, `part1()` and `part2()`. Each run first checks the example answers with
+`Assert.equal` and stops on a mismatch, then solves the real input and prints both answers with their time:
+
+```text
+dotnet run -c Release --project Lumi.Engine -- dayNN
+Example OK
+Part 1: 112105312  (12.1 ms)
+Part 2: 142554384  (2.4 ms)
+```
+
+Pass a different input file as an extra argument: `... -- dayNN path/to/input.txt`.
 
 ## Running
 
@@ -18,10 +34,10 @@ Save your input as `Examples/aoc2026/input/dayNN.txt`, then run the engine from 
 (the scripts open their input with a path relative to the root):
 
 ```text
-dotnet run --project Lumi.Engine
-s
-day01
+dotnet run -c Release --project Lumi.Engine -- day01
 ```
+
+or interactively: `dotnet run --project Lumi.Engine`, then `s` and `day01`.
 
 Each script prints one answer. All six give the expected answers on every example in the puzzle text.
 

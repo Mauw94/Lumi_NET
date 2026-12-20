@@ -240,6 +240,13 @@ internal sealed class HeapManager
     /// </summary>
     public string FormatValue(Value value) => FormatValue(value, depth: 0);
 
+    /// <summary>
+    /// Formats a value the way <c>print</c> shows it: a string on its own prints as plain text (no quotes), while
+    /// strings inside lists, maps, sets, tuples and structs keep their quotes so <c>["a b", "c"]</c> stays readable.
+    /// </summary>
+    public string FormatForDisplay(Value value)
+        => TryGetString(value, out var text) ? text : FormatValue(value, depth: 0);
+
     private string FormatValue(Value value, int depth)
     {
         if (!value.IsHeapAllocated())

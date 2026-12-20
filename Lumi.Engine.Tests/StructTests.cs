@@ -28,7 +28,7 @@ public sealed class StructTests
         var lines = ExecuteAndCapture(source).Split(Environment.NewLine);
 
         Assert.HasCount(2, lines);
-        Assert.AreEqual("\"Alice\"", lines[0]);
+        Assert.AreEqual("Alice", lines[0]);
         Assert.AreEqual("30", lines[1]);
     }
 
@@ -68,7 +68,7 @@ public sealed class StructTests
         var lines = ExecuteAndCapture(source).Split(Environment.NewLine);
 
         Assert.HasCount(2, lines);
-        Assert.AreEqual("\"test\"", lines[0]);
+        Assert.AreEqual("test", lines[0]);
         Assert.AreEqual("5", lines[1]);
     }
 
@@ -89,7 +89,7 @@ public sealed class StructTests
         var lines = ExecuteAndCapture(source).Split(Environment.NewLine);
 
         Assert.HasCount(2, lines);
-        Assert.AreEqual("\"Harry\"", lines[0]);
+        Assert.AreEqual("Harry", lines[0]);
         Assert.AreEqual("275", lines[1]);
     }
 
@@ -138,7 +138,7 @@ public sealed class StructTests
         var lines = ExecuteAndCapture(source).Split(Environment.NewLine);
 
         Assert.HasCount(2, lines);
-        Assert.AreEqual("\"Harry\"", lines[0]);
+        Assert.AreEqual("Harry", lines[0]);
         Assert.AreEqual("277", lines[1]);
     }
 

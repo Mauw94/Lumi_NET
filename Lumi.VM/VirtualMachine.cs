@@ -43,6 +43,9 @@ public sealed class VirtualMachine
     private const int MaxHeapCapacity = 1 << 24;
     private readonly HeapManager _heap = new(InitialHeapCapacity, MaxHeapCapacity);
 
+    /// <summary>Extra command-line words after the script name, returned by <c>Script.args()</c>.</summary>
+    public IReadOnlyList<string> ScriptArguments { get; set; } = [];
+
     private readonly Stack<CallFrame> _callStack = [];
     private IReadOnlyDictionary<string, int> _functionAddresses = new Dictionary<string, int>();
     private IReadOnlyDictionary<int, FunctionDescriptor> _functionDescriptors = new Dictionary<int, FunctionDescriptor>();
@@ -453,7 +456,7 @@ public sealed class VirtualMachine
                 case InstructionKind.Print:
                     {
                         var result = _stack[--_stackTop];
-                        _output.Append(_heap.FormatValue(result)).Append(Console.Out.NewLine);
+                        _output.Append(_heap.FormatForDisplay(result)).Append(Console.Out.NewLine);
                         if (_output.Length >= OutputFlushThreshold)
                             FlushOutput();
                         break;
@@ -879,7 +882,7 @@ public sealed class VirtualMachine
         var callSite = NativeCallSite.For(heapObject);
         var validated = _nativeCallSites[_ip] == callSite;
 
-        _stack[_stackTop++] = NativeMemberDispatcher.Invoke(_heap, target, heapObject, methodName, args, validated);
+        _stack[_stackTop++] = NativeMemberDispatcher.Invoke(_heap, target, heapObject, methodName, args, validated, ScriptArguments);
         _nativeCallSites[_ip] = callSite;
     }
 

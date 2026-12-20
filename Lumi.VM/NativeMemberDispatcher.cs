@@ -18,7 +18,7 @@ internal static class NativeMemberDispatcher
     /// True when this call site already passed the method-name and argument-count check for this kind of receiver,
     /// so the standard library registry lookup can be skipped.
     /// </param>
-    public static Value Invoke(HeapManager heap, Value receiverValue, HeapObject target, string methodName, IReadOnlyList<Value> args, bool validated)
+    public static Value Invoke(HeapManager heap, Value receiverValue, HeapObject target, string methodName, IReadOnlyList<Value> args, bool validated, IReadOnlyList<string>? scriptArguments = null)
     {
         return target.Kind switch
         {
@@ -27,7 +27,7 @@ internal static class NativeMemberDispatcher
             ValueKind.Map => InvokeMapMethod(heap, (HeapMapObject)target, receiverValue, methodName, args, validated),
             ValueKind.Set => InvokeSetMethod(heap, (HeapSetObject)target, receiverValue, methodName, args, validated),
             ValueKind.Tuple => InvokeTupleMethod((HeapTupleObject)target, methodName, args, validated),
-            ValueKind.NativeObject => InvokePreludeMethod(heap, (HeapNativeObject)target, methodName, args, validated),
+            ValueKind.NativeObject => InvokePreludeMethod(heap, (HeapNativeObject)target, methodName, args, validated, scriptArguments),
             _ => throw VirtualMachineError.MethodTargetNotSupported(methodName, target.Kind)
         };
     }
@@ -334,6 +334,40 @@ internal static class NativeMemberDispatcher
         return Value.FromHeapObject(heap.Allocate(set));
     }
 
+    /// <summary>The starting point for <c>Clock.now()</c>; only differences between two readings mean anything.</summary>
+    private static readonly long ProcessStart = System.Diagnostics.Stopwatch.GetTimestamp();
+
+    /// <summary>
+    /// <c>Assert.equal(actual, expected)</c> and <c>Assert.isTrue(condition, message)</c> stop the program with an
+    /// error when the check fails, and do nothing when it passes.
+    /// </summary>
+    private static Value InvokeAssertPreludeMethod(HeapManager heap, string methodName, IReadOnlyList<Value> args)
+    {
+        switch (methodName)
+        {
+            case StdLibConstants.AssertPreludeMethods.Equal:
+                if (!AreEqual(heap, args[0], args[1]))
+                    throw VirtualMachineError.AssertionFailed($"expected {heap.FormatValue(args[1])}, got {heap.FormatValue(args[0])}");
+                return Value.Undefined();
+
+            case StdLibConstants.AssertPreludeMethods.IsTrue:
+                if (!args[0].Bool)
+                {
+                    var message = heap.TryGetString(args[1], out var text) ? text : heap.FormatValue(args[1]);
+                    throw VirtualMachineError.AssertionFailed(message);
+                }
+                return Value.Undefined();
+
+            default:
+                throw VirtualMachineError.UnknownPreludeMethod(StandardLibraryRegistry.AssertPreludeName, methodName);
+        }
+    }
+
+    /// <summary>The same comparison as <c>==</c>: by value for numbers, booleans, strings and tuples.</summary>
+    private static bool AreEqual(HeapManager heap, Value a, Value b)
+        => a.Equals(b)
+            || (heap.TryGetString(a, out var aText) && heap.TryGetString(b, out var bText) && aText == bText);
+
     private static Value InvokeMathPreludeMethod(string methodName, IReadOnlyList<Value> args)
     {
         double Arg(int i)
@@ -370,7 +404,7 @@ internal static class NativeMemberDispatcher
     private static Value NewArray(HeapManager heap, IEnumerable<Value> values)
         => Value.FromHeapObject(heap.Allocate(new HeapArrayObject([.. values])));
 
-    private static Value InvokePreludeMethod(HeapManager heap, HeapNativeObject target, string methodName, IReadOnlyList<Value> args, bool validated)
+    private static Value InvokePreludeMethod(HeapManager heap, HeapNativeObject target, string methodName, IReadOnlyList<Value> args, bool validated, IReadOnlyList<string>? scriptArguments)
     {
         var preludeName = target.NativeObjectName ?? throw VirtualMachineError.UnknownPreludeGlobal("<unknown>");
 
@@ -388,6 +422,9 @@ internal static class NativeMemberDispatcher
             StandardLibraryRegistry.MapPreludeName => Value.FromHeapObject(heap.Allocate(new HeapMapObject())),
             StandardLibraryRegistry.MathPreludeName => InvokeMathPreludeMethod(methodName, args),
             StandardLibraryRegistry.SetPreludeName => InvokeSetPreludeMethod(heap, methodName, args),
+            StandardLibraryRegistry.AssertPreludeName => InvokeAssertPreludeMethod(heap, methodName, args),
+            StandardLibraryRegistry.ClockPreludeName => Value.FromNumber(System.Diagnostics.Stopwatch.GetElapsedTime(ProcessStart).TotalMilliseconds),
+            StandardLibraryRegistry.ScriptPreludeName => NewArray(heap, (scriptArguments ?? []).Select(argument => NewString(heap, argument)).ToList()),
             _ => throw VirtualMachineError.UnknownPreludeGlobal(preludeName)
         };
     }

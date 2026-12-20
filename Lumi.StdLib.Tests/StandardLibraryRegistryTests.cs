@@ -4,12 +4,13 @@ namespace Lumi.StdLib.Tests;
 public sealed class StandardLibraryRegistryTests
 {
     [TestMethod]
-    public void PreludeGlobals_Contains_File_Map_Math_And_Set_Globals()
+    public void PreludeGlobals_Contains_All_Prelude_Globals()
     {
         var globals = StandardLibraryRegistry.PreludeGlobals.ToDictionary(static g => g.Name);
 
-        Assert.HasCount(4, globals);
-        foreach (var name in new[] { StandardLibraryRegistry.FilePreludeName, StandardLibraryRegistry.MapPreludeName, StandardLibraryRegistry.MathPreludeName, StandardLibraryRegistry.SetPreludeName })
+        Assert.HasCount(7, globals);
+        foreach (var name in new[] { StandardLibraryRegistry.FilePreludeName, StandardLibraryRegistry.MapPreludeName, StandardLibraryRegistry.MathPreludeName, StandardLibraryRegistry.SetPreludeName,
+            StandardLibraryRegistry.AssertPreludeName, StandardLibraryRegistry.ClockPreludeName, StandardLibraryRegistry.ScriptPreludeName })
         {
             Assert.IsTrue(globals.ContainsKey(name), $"Missing prelude global {name}");
             Assert.AreEqual(StdLibTypeDescriptor.NativeObject(name), globals[name].Type);

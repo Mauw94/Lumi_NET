@@ -591,7 +591,7 @@ public sealed class Parser
 
     private Node ParseAssignmentExpression()
     {
-        var left = ParseLogicalOrExpression();
+        var left = ParseConditionalExpression();
 
         if (IsAssignmentOperator())
         {
@@ -605,6 +605,31 @@ public sealed class Parser
         }
 
         return left;
+    }
+
+    /// <summary>
+    /// <c>condition ? whenTrue : whenFalse</c>. Binds looser than <c>||</c> and nests to the right,
+    /// so <c>a ? b : c ? d : e</c> reads as <c>a ? b : (c ? d : e)</c>.
+    /// </summary>
+    private Node ParseConditionalExpression()
+    {
+        var condition = ParseLogicalOrExpression();
+
+        if (!Check(TokenKind.Question))
+            return condition;
+
+        Advance();
+        var whenTrue = ParseConditionalExpression();
+        Expect(TokenKind.Colon);
+        var whenFalse = ParseConditionalExpression();
+
+        return new ConditionalExpression
+        {
+            Condition = condition,
+            WhenTrue = whenTrue,
+            WhenFalse = whenFalse,
+            Span = CreateSpanFromTokens()
+        };
     }
 
     private Node ParseLogicalOrExpression()

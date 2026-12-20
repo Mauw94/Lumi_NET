@@ -16,4 +16,4 @@ let names -> ["Charlie", "Ada", "Bob"];
 print names.sort();       // ["Ada", "Bob", "Charlie"]
 
 // join glues the items into one string with a separator between them.
-print names.join(", ");   // "Ada, Bob, Charlie"
+print names.join(", ");   // Ada, Bob, Charlie

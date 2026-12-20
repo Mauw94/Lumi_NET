@@ -14,6 +14,9 @@ public static class StandardLibraryRegistry
     public const string MapPreludeName = "Map";
     public const string MathPreludeName = "Math";
     public const string SetPreludeName = "Set";
+    public const string AssertPreludeName = "Assert";
+    public const string ClockPreludeName = "Clock";
+    public const string ScriptPreludeName = "Script";
 
     /// <summary>
     /// Set of globals automatically available in the standard library by default (no import needed), keyed by their name. 
@@ -26,6 +29,9 @@ public static class StandardLibraryRegistry
             [MapPreludeName] = new(MapPreludeName, StdLibTypeDescriptor.NativeObject(MapPreludeName)),
             [MathPreludeName] = new(MathPreludeName, StdLibTypeDescriptor.NativeObject(MathPreludeName)),
             [SetPreludeName] = new(SetPreludeName, StdLibTypeDescriptor.NativeObject(SetPreludeName)),
+            [AssertPreludeName] = new(AssertPreludeName, StdLibTypeDescriptor.NativeObject(AssertPreludeName)),
+            [ClockPreludeName] = new(ClockPreludeName, StdLibTypeDescriptor.NativeObject(ClockPreludeName)),
+            [ScriptPreludeName] = new(ScriptPreludeName, StdLibTypeDescriptor.NativeObject(ScriptPreludeName)),
         };
 
     // NOTE: will this be available in the prelude or do we want an import for this?
@@ -139,6 +145,19 @@ public static class StandardLibraryRegistry
             [MapPreludeName] = new Dictionary<string, StdLibMethodDescriptor>(StringComparer.Ordinal)
             {
                 [StdLibConstants.MapPreludeMethods.Create] = new([], StdLibTypeDescriptor.Map()),
+            },
+            [AssertPreludeName] = new Dictionary<string, StdLibMethodDescriptor>(StringComparer.Ordinal)
+            {
+                [StdLibConstants.AssertPreludeMethods.Equal] = new([StdLibTypeDescriptor.Unknown(), StdLibTypeDescriptor.Unknown()], StdLibTypeDescriptor.Undefined()),
+                [StdLibConstants.AssertPreludeMethods.IsTrue] = new([StdLibTypeDescriptor.Boolean(), StdLibTypeDescriptor.String()], StdLibTypeDescriptor.Undefined()),
+            },
+            [ClockPreludeName] = new Dictionary<string, StdLibMethodDescriptor>(StringComparer.Ordinal)
+            {
+                [StdLibConstants.ClockPreludeMethods.Now] = new([], StdLibTypeDescriptor.Int()),
+            },
+            [ScriptPreludeName] = new Dictionary<string, StdLibMethodDescriptor>(StringComparer.Ordinal)
+            {
+                [StdLibConstants.ScriptPreludeMethods.Args] = new([], StdLibTypeDescriptor.Array()),
             },
             [SetPreludeName] = new Dictionary<string, StdLibMethodDescriptor>(StringComparer.Ordinal)
             {

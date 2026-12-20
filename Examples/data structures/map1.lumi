@@ -17,7 +17,7 @@ print counts;             // {"a": 3, "b": 1, "c": 1}
 
 // Keys keep the order they were added in. for-in walks the keys.
 for word in counts {
-    print word + " x" + counts[word];   // "a x3", "b x1", "c x1"
+    print word + " x" + counts[word];   // a x3, then b x1, then c x1
 }
 
 counts.remove("b");
